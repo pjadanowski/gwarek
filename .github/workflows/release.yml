@@ -2,25 +2,50 @@
 name: Wydanie
 on:
   push: { tags: ["v*"] }
-permissions: { contents: write }
+permissions: { contents: read }
 jobs:
-  release:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    env:
-      GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
       - name: Sprawdź klucz i numer wersji
         env:
           KEY: ${{ secrets.GWAREK_SIGN_KEY }}
+          TAG: ${{ github.ref_name }}
         run: |
           [ -n "$KEY" ] || { echo "::error::Brakuje sekretu GWAREK_SIGN_KEY (Settings, Secrets and variables, Actions)"; exit 1; }
           grep -qx "version = \"${TAG#v}\"" Cargo.toml || { echo "::error::Tag $TAG nie zgadza się z wersją w Cargo.toml"; exit 1; }
-      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev minisign
+          grep -q "\"version\": \"${TAG#v}\"" app/tauri.conf.json || { echo "::error::Tag $TAG nie zgadza się z wersją w app/tauri.conf.json"; exit 1; }
+
+  windows:
+    needs: check
+    uses: ./.github/workflows/windows.yml
+
+  linux:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
       - run: cargo test --release --workspace --locked
       - run: cargo build --release --locked -p gwarek
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: target/release/gwarek, if-no-files-found: error }
+
+  # Klucz widzi tylko to zadanie, a ono niczego nie kompiluje.
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: built }
+      - run: sudo apt-get update && sudo apt-get install -y minisign
       - name: Podpisz i opublikuj
         env:
           KEY: ${{ secrets.GWAREK_SIGN_KEY }}
@@ -30,7 +55,9 @@ jobs:
           notes=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$TAG")
           key=$(mktemp); trap 'rm -f "$key"' EXIT
           printf '%s\n' "$KEY" > "$key"
-          scripts/package.sh target/release/gwarek "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" "$key" out "$notes"
+          scripts/package.sh "${TAG#v}" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG" "$key" out "$notes" \
+            linux=built/linux/gwarek windows=built/windows/gwarek.exe
+          cp built/windows/*-setup.exe out/Gwarek-setup.exe
           # Podpis musi pasować do klucza zaszytego w programie.
-          minisign -V -p crates/core/assets/update.pub -m out/latest.json
+          for m in out/latest*.json; do minisign -V -p crates/core/assets/update.pub -m "$m"; done
           gh release create "$TAG" out/* --title "Gwarek ${TAG#v}" --notes "$notes"

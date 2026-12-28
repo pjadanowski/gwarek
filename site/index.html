@@ -2,10 +2,11 @@
 <html lang="pl">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Gwarek: szybkie dyktowanie po polsku na Linuksie</title>
+<title>Gwarek: szybkie dyktowanie po polsku na Windowsie i Linuksie</title>
+<script>document.documentElement.dataset.os = /Windows/.test(navigator.userAgent) ? "win" : "linux";</script>
 <meta name="description" content="Przytrzymaj klawisz albo przycisk myszy, powiedz zdanie i puść. Gwarek wklei tekst tam, gdzie masz kursor. Rozpoznawanie działa na Twoim komputerze.">
 <meta property="og:title" content="Gwarek: mów, a Gwarek zapisze">
-<meta property="og:description" content="Szybkie dyktowanie po polsku na Linuksie. Bez chmury i bez konta.">
+<meta property="og:description" content="Szybkie dyktowanie po polsku na Windowsie i Linuksie. Bez chmury i bez konta.">
 <meta property="og:image" content="https://pjadanowski.github.io/gwarek/panel.webp">
 <meta name="theme-color" content="#12312E">
 <link rel="icon" href="icon.png">
@@ -37,6 +38,9 @@ nav a { color: var(--deep-soft); text-decoration: none; } nav a:hover { color: #
 .cmd code { font: 15px/1.5 ui-monospace, "Ubuntu Mono", monospace; overflow-x: auto; white-space: nowrap; flex: 1; scrollbar-width: none; }
 .cmd button { flex: none; min-height: 46px; padding: 0 22px; border: 0; border-radius: 23px; background: var(--accent); color: var(--on-accent); font: 700 16px Figtree, sans-serif; cursor: pointer; }
 .cmd button:hover { background: #FFB05A; }
+.get { display: inline-flex; align-items: center; min-height: 58px; padding: 0 32px; border-radius: 29px; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 18px; text-decoration: none; } .get:hover { background: #FFB05A; }
+[data-os=win] .linux, [data-os=linux] .win { display: none; }
+.pick { display: inline-flex; gap: 4px; padding: 5px; margin-top: 28px; border-radius: 27px; background: var(--line); } .pick button { min-height: 44px; padding: 0 24px; border: 0; border-radius: 22px; background: none; color: var(--soft); font: 600 16px Figtree, sans-serif; cursor: pointer; } .pick [aria-pressed=true] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(15,43,41,.2); }
 .small { font-size: 15px; margin-top: 14px; color: var(--deep-soft); }
 
 .demo { background: #FBFDFC; color: var(--text); border-radius: 32px; padding: 28px 30px 26px; min-height: 340px; display: flex; flex-direction: column; box-shadow: 0 30px 70px rgba(0,0,0,.3); }
@@ -47,6 +51,8 @@ nav a { color: var(--deep-soft); text-decoration: none; } nav a:hover { color: #
 .pill { margin: auto auto 0; display: flex; align-items: center; gap: 14px; height: 54px; padding: 0 20px 0 8px; border-radius: 27px; background: #14211F; color: #E9F1EF; font-weight: 600; font-size: 16px; transition: background .3s, color .3s; }
 .pill i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: #DCE8E5; }
 .pill[data-s=on] { background: #FFBE4D; color: #1B1206; } .pill[data-s=ok] { background: #0C7A55; color: #FFF; }
+.jaw { transform-origin: 76px 50px; } .pill[data-s=on] .jaw { animation: jaw .34s ease-in-out infinite alternate; } .pill[data-s=on] i { background: #FFF6E3; }
+@keyframes jaw { from { transform: rotate(0); } to { transform: rotate(34deg); } }
 .bars { display: none; gap: 4px; align-items: center; height: 26px; } .pill[data-s=on] .bars { display: flex; }
 .bars u { width: 4px; height: 100%; border-radius: 2px; background: currentColor; animation: bar .7s ease-in-out infinite alternate; }
 @keyframes bar { from { transform: scaleY(.2); } to { transform: scaleY(1); } }
@@ -80,13 +86,15 @@ kbd { font: 600 .82em Figtree, sans-serif; padding: 3px 9px; border-radius: 9px;
     <circle cx="50" cy="52" r="36" fill="#1F5F59"/><g clip-path="url(#bird0)"><ellipse class="ink" cx="53" cy="20" rx="49" ry="38"/></g>
     <rect x="24" y="61" width="20" height="10" rx="5" fill="#fff" transform="rotate(-24 34 66)"/><path d="M55 36 Q66 27 76 36 Q80 46 72 51 Q58 50 55 36 Z" fill="#FFC93C"/>
     <g class="eye"><circle cx="64" cy="38" r="5.6" fill="#fff"/><circle cx="65.5" cy="38.3" r="3.4" fill="#0F1C1B"/><circle cx="66.7" cy="36.5" r="1.1" fill="#fff"/></g>
-    <path d="M76 48 L96 49 Q86 54 76 53 Z" fill="#E0700A"/><path d="M76 40 Q92 40 100 47.5 L76 48 Z" fill="#FF9A2E"/></svg></span>Gwarek</b><a class="hide" href="#prywatnosc">Prywatność</a><a href="#instalacja">Instalacja</a><a href="https://github.com/pjadanowski/gwarek">GitHub</a></nav>
+    <path class="jaw" d="M76 48 L96 49 Q86 54 76 53 Z" fill="#E0700A"/><path d="M76 40 Q92 40 100 47.5 L76 48 Z" fill="#FF9A2E"/></svg></span>Gwarek</b><a class="hide" href="#prywatnosc">Prywatność</a><a href="#instalacja">Instalacja</a><a href="https://github.com/pjadanowski/gwarek">GitHub</a></nav>
   <div class="hero">
     <div>
       <h1>Mów, a Gwarek zapisze</h1>
       <p class="lead">Przytrzymaj klawisz albo przycisk myszy, powiedz zdanie i puść. Tekst pojawi się tam, gdzie masz kursor.</p>
-      <div class="cmd"><code>curl -fsSL https://pjadanowski.github.io/gwarek/install.sh | sh</code><button type="button">Kopiuj</button></div>
-      <p class="small">Linux z GNOME, komputer x86_64. Bez konta i bez chmury.</p>
+      <a class="get win" href="https://github.com/pjadanowski/gwarek/releases/latest/download/Gwarek-setup.exe">Pobierz dla Windowsa</a>
+      <div class="cmd linux"><code>curl -fsSL https://pjadanowski.github.io/gwarek/install.sh | sh</code><button type="button">Kopiuj</button></div>
+      <p class="small win">Windows 10 i 11, 64-bitowy. Bez konta i bez chmury. <a href="#instalacja" data-to="linux">Masz Linuksa?</a></p>
+      <p class="small linux">Linux z GNOME, komputer x86_64. Bez konta i bez chmury. <a href="#instalacja" data-to="win">Masz Windowsa?</a></p>
     </div>
     <div class="demo" aria-hidden="true">
       <small>Wiadomość do zespołu</small>
@@ -96,7 +104,7 @@ kbd { font: 600 .82em Figtree, sans-serif; padding: 3px 9px; border-radius: 9px;
     <circle cx="50" cy="52" r="36" fill="#1F5F59"/><g clip-path="url(#bird1)"><ellipse class="ink" cx="53" cy="20" rx="49" ry="38"/></g>
     <rect x="24" y="61" width="20" height="10" rx="5" fill="#fff" transform="rotate(-24 34 66)"/><path d="M55 36 Q66 27 76 36 Q80 46 72 51 Q58 50 55 36 Z" fill="#FFC93C"/>
     <g class="eye"><circle cx="64" cy="38" r="5.6" fill="#fff"/><circle cx="65.5" cy="38.3" r="3.4" fill="#0F1C1B"/><circle cx="66.7" cy="36.5" r="1.1" fill="#fff"/></g>
-    <path d="M76 48 L96 49 Q86 54 76 53 Z" fill="#E0700A"/><path d="M76 40 Q92 40 100 47.5 L76 48 Z" fill="#FF9A2E"/></svg></i><span class="bars"><u style="animation-delay:-0s"></u><u style="animation-delay:-0.2s"></u><u style="animation-delay:-0.45s"></u><u style="animation-delay:-0.1s"></u><u style="animation-delay:-0.35s"></u><u style="animation-delay:-0.55s"></u><u style="animation-delay:-0.15s"></u><u style="animation-delay:-0.4s"></u></span><span id="say">Wklejone</span></div>
+    <path class="jaw" d="M76 48 L96 49 Q86 54 76 53 Z" fill="#E0700A"/><path d="M76 40 Q92 40 100 47.5 L76 48 Z" fill="#FF9A2E"/></svg></i><span class="bars"><u style="animation-delay:-0s"></u><u style="animation-delay:-0.2s"></u><u style="animation-delay:-0.45s"></u><u style="animation-delay:-0.1s"></u><u style="animation-delay:-0.35s"></u><u style="animation-delay:-0.55s"></u><u style="animation-delay:-0.15s"></u><u style="animation-delay:-0.4s"></u></span><span id="say">Wklejone</span></div>
     </div>
   </div>
 </div></div>
@@ -127,21 +135,34 @@ kbd { font: 600 .82em Figtree, sans-serif; padding: 3px 9px; border-radius: 9px;
 
   <section id="instalacja">
     <h2>Instalacja</h2>
-    <ol>
+    <div class="pick" role="group" aria-label="System"><button type="button" data-to="win">Windows</button><button type="button" data-to="linux">Linux</button></div>
+    <ol class="win">
+      <li><div><h3>Pobierz i uruchom instalator</h3><p>Instaluje się tylko dla Ciebie, bez hasła administratora. Windows może ostrzec, że nie zna wydawcy, bo Gwarek nie ma płatnego certyfikatu. Kliknij wtedy „Więcej informacji”, a potem „Uruchom mimo to”.</p><p style="margin-top:14px"><a class="get" href="https://github.com/pjadanowski/gwarek/releases/latest/download/Gwarek-setup.exe">Pobierz instalator</a></p></div></li>
+      <li><div><h3>Uruchom Gwarka z menu Start</h3><p>Pobierze model mowy (488 MB, tylko raz).</p></div></li>
+      <li><div><h3>Przytrzymaj <kbd>Win</kbd> <kbd>Alt</kbd> <kbd>Spacja</kbd> i mów</h3><p>Skrót, mikrofon i przycisk myszy zmienisz w Ustawieniach.</p></div></li>
+    </ol>
+    <ol class="linux">
       <li><div><h3>Wklej to do terminala</h3><p>Instaluje się tylko dla Ciebie, bez hasła administratora.</p><div class="cmd"><code>curl -fsSL https://pjadanowski.github.io/gwarek/install.sh | sh</code><button type="button">Kopiuj</button></div></div></li>
-      <li><div><h3>Uruchom Gwarka</h3><p>Pobierze model mowy (488 MB, tylko raz) i poprosi GNOME o zgodę na skrót i wklejanie.</p><div class="cmd"><code>~/.local/bin/gwarek</code><button type="button">Kopiuj</button></div></div></li>
+      <li><div><h3>Uruchom Gwarka</h3><p>Znajdziesz go w menu aplikacji. Pobierze model mowy (488 MB, tylko raz) i poprosi GNOME o zgodę na skrót i wklejanie.</p></div></li>
       <li><div><h3>Przytrzymaj <kbd>Super</kbd> <kbd>Alt</kbd> <kbd>Spacja</kbd> i mów</h3><p>Skrót, mikrofon i przycisk myszy zmienisz w Ustawieniach.</p></div></li>
     </ol>
-    <p class="need">Gwarek powstaje i jest testowany na Ubuntu 26.04 z GNOME 50. Inne systemy mogą nie zadziałać. O nowej wersji powie Ci sam, a zainstaluje ją po jednym kliknięciu. Przycisk myszy wymaga jednorazowego podania hasła administratora.</p>
+    <p class="need win">O nowej wersji powie Ci sam, a zainstaluje ją po jednym kliknięciu. W oknach uruchomionych jako administrator skrót nie działa, bo Windows nie przekazuje stamtąd klawiszy.</p>
+    <p class="need linux">Gwarek powstaje i jest testowany na Ubuntu 26.04 z GNOME 50. Inne systemy mogą nie zadziałać. O nowej wersji powie Ci sam, a zainstaluje ją po jednym kliknięciu. Przycisk myszy wymaga jednorazowego podania hasła administratora.</p>
   </section>
 </main>
 
 <footer><div class="wrap">
   <p>Rozpoznawanie mowy: Parakeet TDT (NVIDIA) i Parakeet Ultra (Moondream), CC-BY-4.0, przez sherpa-onnx.</p>
-  <p>Ptak i animacje na podstawie projektu <a href="https://github.com/swole/myna">Myna</a> (MIT). <a href="https://github.com/pjadanowski/gwarek/blob/main/NOTICE.md">Wszyscy autorzy</a></p>
+  <p><a href="https://github.com/pjadanowski/gwarek/blob/main/NOTICE.md">Licencje</a></p>
 </div></footer>
 
 <script>
+const root = document.documentElement, choose = (os) => {
+  root.dataset.os = os;
+  for (const b of document.querySelectorAll(".pick button")) b.setAttribute("aria-pressed", b.dataset.to === os);
+};
+choose(root.dataset.os);
+for (const b of document.querySelectorAll("[data-to]")) b.addEventListener("click", () => choose(b.dataset.to));
 for (const b of document.querySelectorAll(".cmd button")) b.onclick = async () => {
   try { await navigator.clipboard.writeText(b.previousElementSibling.textContent); b.textContent = "Gotowe"; } catch { getSelection().selectAllChildren(b.previousElementSibling); b.textContent = "Ctrl+C"; }
   setTimeout(() => { b.textContent = "Kopiuj"; }, 1600);

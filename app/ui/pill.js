@@ -20,7 +20,7 @@ const send = (cmd, args) => tauri?.core.invoke(cmd, args).catch(console.error);
 
 let state = "loading", label = "Uruchamiam", keys = `${navigator.userAgent.includes("Windows") ? "Win" : "Super"}+Alt+Spacja`;
 let w = IDLE_W, h = IDLE_H, opacity = 0, collapse = 0, check = 0, phase = 0, blink = 0, blinkT = -1;
-let level = 0, smooth = 0, levels = Array(BARS).fill(0), bars = Array(BARS).fill(0), lastPush = 0;
+let level = 0, smooth = 0, beak = 0, levels = Array(BARS).fill(0), bars = Array(BARS).fill(0), lastPush = 0;
 let bg = [...DARK], setup = false, moved = 0;
 let since = 0, holdUntil = 0, hovered = false, overStop = false, last = 0, running = false, sentRegion = "";
 
@@ -69,7 +69,7 @@ export function show(event) {
   }
   if (LIVE.includes(state)) {
     // Przejście z trzymania na tryb bez trzymania to wciąż to samo nagranie.
-    if (!since) { since = performance.now(); levels.fill(0); bars.fill(0); level = smooth = 0; }
+    if (!since) { since = performance.now(); levels.fill(0); bars.fill(0); level = smooth = beak = 0; }
   } else since = 0;
   check = 0;
   overStop = false;
@@ -101,6 +101,8 @@ function tick(now) {
   if (state === "done") check = calm.matches ? 1 : Math.min(1, check + dt / 0.25);
   if (LIVE.includes(state)) {
     smooth = level > smooth ? level : smooth * 0.88 + level * 0.12;
+    // Dziób zamyka się szybciej niż opadają słupki, więc rusza się w rytm sylab.
+    beak += (Math.min(1, Math.max(0, level - 0.12) * 1.7) - beak) * Math.min(1, dt / 0.045);
     if (now - lastPush > 50) { levels.push(smooth); levels.shift(); lastPush = now; }
     for (let i = 0; i < BARS; i++) {
       // Najnowszy poziom jest w środku, starsze rozchodzą się łagodnie na boki.
@@ -185,9 +187,11 @@ function paint() {
 function bird(x, cy, pose) {
   const r = Math.min(17, h / 2 - 6);
   if (r <= 0) return;
-  // Na jasnym krążku czarna głowa jest czytelna; na bursztynowym tle nie jest potrzebny.
-  if (!LIVE.includes(state)) { c.fillStyle = "#DCE9E6"; c.beginPath(); c.arc(x + 23, cy, r, 0, 7); c.fill(); }
-  const size = r * (LIVE.includes(state) ? 2.1 : 1.75);
+  // Jasny krążek: na ciemnym tle ginie czarna głowa, na bursztynowym pomarańczowy dziób.
+  const live = LIVE.includes(state);
+  c.fillStyle = live ? "#FFF6E3" : "#DCE9E6";
+  c.beginPath(); c.arc(x + 23, cy, live ? r + 1.5 : r, 0, 7); c.fill();
+  const size = r * (live ? 1.95 : 1.75);
   drawBird(c, x + 23 - size / 2, cy - size / 2, size, { blink, ...pose });
 }
 
@@ -230,7 +234,7 @@ function content(x, cy) {
     return;
   }
   if (LIVE.includes(state)) {
-    bird(x, cy, { beak: Math.min(1, Math.sqrt(smooth) * 1.5) });
+    bird(x, cy, { beak });
     for (let i = 0; i < BARS; i++) {
       const bh = 4 + 20 * bars[i];
       capsule(tx + i * (BAR_W + BAR_GAP), cy - bh / 2, BAR_W, bh, BAR_W / 2, INK);

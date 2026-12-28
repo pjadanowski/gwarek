@@ -7,7 +7,7 @@ main() {
   base=${GWAREK_BASE:-https://github.com/pjadanowski/gwarek/releases/latest/download}
   bin=$HOME/.local/bin
 
-  [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || fail "Na razie jest tylko wersja na Linuksa x86_64."
+  [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || fail "Ten skrypt jest dla Linuksa x86_64. Instalator dla Windowsa: https://pjadanowski.github.io/gwarek/"
   [ "$(id -u)" != 0 ] || fail "Uruchom to jako zwykły użytkownik, bez sudo."
   for tool in curl tar sha256sum sed; do command -v "$tool" >/dev/null || fail "Brakuje programu: $tool"; done
 

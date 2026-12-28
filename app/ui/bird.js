@@ -1,8 +1,9 @@
 // Kształt ptaka przeniesiony z Myny (github.com/swole/myna), licencja MIT,
 // Copyright (c) 2026 Myna contributors. Zob. NOTICE.md. Barwy prawdziwego gwarka są nasze.
-const INK = "#0F1C1B", BODY = "#1F5F59", BEAK = "#FF9A2E", BEAK_DEEP = "#E0700A", YELLOW = "#FFC93C", LEGS = "#F2A900";
+const INK = "#0F1C1B", BODY = "#1F5F59", BEAK = "#FF9A2E", BEAK_DEEP = "#E0700A", YELLOW = "#FFC93C", LEGS = "#F2A900", MOUTH = "#8C2413";
 const TAIL = "M18 60 L2 70 Q6 76 20 74 Z", PATCH = "M55 36 Q66 27 76 36 Q80 46 72 51 Q58 50 55 36 Z";
-const beakPaths = (o) => [`M76 48 L96 ${49 + 9 * o} Q86 ${54 + 9 * o} 76 53 Z`, `M76 40 Q92 40 100 ${47.5 - 2 * o} L76 48 Z`];
+// Wnętrze, dolna i górna część; `o` to rozwarcie 0..1.
+const beakPaths = (o) => [`M76 44 L92 ${46 - 7 * o} L88 ${49 + 13 * o} L76 51 Z`, `M76 ${48 + 2 * o} L${96 - 3 * o} ${49 + 17 * o} Q${86 - 2 * o} ${54 + 15 * o} 76 ${53 + 2 * o} Z`, `M76 40 Q92 ${40 - 7 * o} 100 ${47.5 - 11 * o} L76 ${48 - o} Z`];
 
 /** Rysuje ptaka w kwadracie. beak, blink, wing: 0..1, look: -1..1. */
 export function drawBird(c, x, y, size, { beak = 0, blink = 0, look = 0, wing = 0 } = {}) {
@@ -39,7 +40,8 @@ export function drawBird(c, x, y, size, { beak = 0, blink = 0, look = 0, wing = 
     c.lineWidth = 2.6;
     c.stroke(new Path2D("M59 39 H69"));
   }
-  const [low, up] = beakPaths(Math.min(1, Math.max(0, beak)));
+  const [mouth, low, up] = beakPaths(Math.min(1, Math.max(0, beak)));
+  if (beak > 0.05) fill(MOUTH, new Path2D(mouth));
   fill(BEAK_DEEP, new Path2D(low));
   fill(BEAK, new Path2D(up));
   c.restore();
@@ -48,7 +50,7 @@ export function drawBird(c, x, y, size, { beak = 0, blink = 0, look = 0, wing = 
 let made = 0;
 /** Ten sam ptak jako SVG do okna. `.ink` rozjaśnia się na ciemnym tle, a `.eye` mruga. */
 export function birdSvg(size) {
-  const id = `bird${made++}`, [low, up] = beakPaths(0);
+  const id = `bird${made++}`, [, low, up] = beakPaths(0);
   return `<svg class="bird" width="${size}" height="${size}" viewBox="0 0 104 100" aria-hidden="true"><clipPath id="${id}"><circle cx="50" cy="52" r="36"/></clipPath>
     <path class="ink" d="${TAIL}"/><path d="M42 84V95L47 96M58 84V95L63 96" stroke="${LEGS}" stroke-width="3.4" fill="none" stroke-linecap="round"/>
     <circle cx="50" cy="52" r="36" fill="${BODY}"/><g clip-path="url(#${id})"><ellipse class="ink" cx="53" cy="20" rx="49" ry="38"/></g>

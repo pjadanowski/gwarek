@@ -123,7 +123,7 @@ Później: notatki ze spotkań (osobny duży moduł), telefon, synchronizacja, f
 1. **Do codziennego użytku.** Pigułka, zasobnik, tryb bez trzymania, historia, pobieranie modelu, reguły dla polskiego.
 2. **Wygląd Myny.** Home, Słownik, Styl, Ustawienia, statystyki, pierwsze uruchomienie.
 3. **Inteligencja.** LLM, style per aplikacja, tryb poleceń, snippety, uczenie słownika.
-4. **Windows i macOS.** Natywne skróty i wklejanie, instalatory, podpisywanie, testy na prawdziwych maszynach.
+4. **Windows i macOS.** Windows zrobiony 2026-12-28 (`crates/core/src/windows`, test na serwerze: `scripts/e2e-windows.py`). Zostają: macOS, certyfikat dla instalatora, sprawdzenie na prawdziwym laptopie z Windowsem.
 5. **Dodatki.** Notatnik, tryb programisty, ewentualnie spotkania.
 
 Od etapu 0 stały test: zestaw własnych polskich nagrań, mierzone opóźnienie i odsetek błędnych słów przy każdej zmianie silnika.

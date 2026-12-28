@@ -1,15 +1,32 @@
 # Gwarek
 
-Szybkie dyktowanie głosem po polsku, bez chmury. Na razie działa na Linuksie z GNOME i Waylandem. Strona: https://pjadanowski.github.io/gwarek/. Plan: [docs/PLAN.md](docs/PLAN.md).
+Szybkie dyktowanie głosem po polsku, bez chmury. Działa na Windowsie 10 i 11 oraz na Linuksie z GNOME i Waylandem. Wersji na macOS jeszcze nie ma. Strona: https://pjadanowski.github.io/gwarek/. Plan: [docs/PLAN.md](docs/PLAN.md).
 
 ## Instalacja
 
+Windows: pobierz i uruchom [Gwarek-setup.exe](https://github.com/pjadanowski/gwarek/releases/latest/download/Gwarek-setup.exe). Program nie ma płatnego certyfikatu, więc Windows może ostrzec przed nieznanym wydawcą („Więcej informacji”, „Uruchom mimo to”).
+
+Linux, potem Gwarek jest w menu aplikacji:
+
     curl -fsSL https://pjadanowski.github.io/gwarek/install.sh | sh
-    ~/.local/bin/gwarek
 
 Zainstalowany Gwarek sam sprawdza i pobiera nowe wersje, a podmienia się po jednym kliknięciu. Kopia zbudowana ze źródeł tego nie robi.
 
+## Windows: różnice
+
+- Domyślny skrót to `Win+Alt+Spacja`, a system nie pyta o żadne zgody. Boczne przyciski myszy działają bez hasła administratora.
+- W oknach uruchomionych jako administrator skrót i wklejanie nie działają: Windows nie przekazuje tam klawiszy zwykłym programom.
+- Tekst wkleja się przez Ctrl+V, a w Git Bash i PuTTY przez Shift+Insert.
+- Historia, modele i liczniki: `%LOCALAPPDATA%\dev.gwarek.Gwarek`. Ustawienia: `%APPDATA%\dev.gwarek.Gwarek`.
+
 ## Budowanie
+
+Windows (Rust, Visual Studio Build Tools i Node):
+
+    cd app
+    npx @tauri-apps/cli@2 build
+
+Linux:
 
     sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
 
@@ -41,6 +58,6 @@ Modele leżą w `~/.local/share/gwarek/models`. Program sam je pobiera z wydania
 1. Zmień `version` w `Cargo.toml` i `app/tauri.conf.json`, zbuduj, wyślij zmiany.
 2. `git tag -a v0.2.1 -m "Jedno zdanie o nowościach"` i `git push origin v0.2.1`. Opis taga trafia do powiadomienia.
 
-GitHub testuje, buduje, podpisuje i publikuje. Potrzebuje sekretu `GWAREK_SIGN_KEY` z kluczem prywatnym minisign. Bez tego klucza nie da się zaktualizować zainstalowanych programów, więc trzymaj jego kopię.
+GitHub testuje i buduje obie wersje, dyktuje próbne zdania w Windowsie (`scripts/e2e-windows.py`), a potem podpisuje i publikuje. Potrzebuje sekretu `GWAREK_SIGN_KEY` z kluczem prywatnym minisign. Bez tego klucza nie da się zaktualizować zainstalowanych programów, więc trzymaj jego kopię.
 
 Kod i zasoby innych autorów: [NOTICE.md](NOTICE.md).
