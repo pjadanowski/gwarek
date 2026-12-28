@@ -25,6 +25,15 @@ const HEIGHT: f64 = 200.0;
 struct Pill {
     cmds: mpsc::UnboundedSender<Cmd>,
     ready: Arc<Notify>,
+    place: Mutex<Place>,
+}
+
+#[derive(Default)]
+struct Place {
+    /// Środek pigułki na ekranie.
+    center: [f64; 2],
+    /// Jak daleko od środka użytkownik ją złapał.
+    grip: Option<[f64; 2]>,
 }
 
 /// Zgody użytkownika z pierwszego uruchomienia; bez nich nic się samo nie dzieje.
@@ -86,8 +95,42 @@ fn cancel(pill: State<Pill>) {
 }
 
 #[tauri::command]
-fn pill_ready(pill: State<Pill>) {
+fn pill_ready(window: WebviewWindow, pill: State<Pill>, store: State<Arc<Store>>) {
+    let _ = place(&window, wanted_place(&store.get()));
     pill.ready.notify_one();
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Drag {
+    Start,
+    Move,
+    End,
+}
+
+/// Przesuwanie pigułki myszą. Nie jest `async`, żeby kroki szły po kolei.
+#[tauri::command]
+fn pill_drag(window: WebviewWindow, pill: State<Pill>, store: State<Arc<Store>>, step: Drag) -> Reply<()> {
+    let at = text(window.cursor_position().map_err(Into::into))?;
+    let grip = {
+        let mut p = pill.place.lock().unwrap();
+        if matches!(step, Drag::Start) {
+            p.grip = Some([at.x - p.center[0], at.y - p.center[1]]);
+        }
+        p.grip
+    };
+    let Some(grip) = grip else { return Ok(()) };
+    text(place(&window, Some([at.x - grip[0], at.y - grip[1]])).map_err(Into::into))?;
+    if matches!(step, Drag::End) {
+        let center = {
+            let mut p = pill.place.lock().unwrap();
+            p.grip = None;
+            p.center.map(|v| v.round() as i32)
+        };
+        text(store.update(|s| s.pill = Some(center)))?;
+        let _ = window.emit_to("main", "settings", ());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -163,6 +206,11 @@ fn settings_set(app: AppHandle, store: State<Arc<Store>>, history: State<Arc<His
     }
     if old.mouse != new.mouse {
         app.state::<Mouse>().set(new.mouse);
+    }
+    if old.pill != new.pill {
+        if let Some(window) = app.get_webview_window("pill") {
+            text(place(&window, wanted_place(&new)).map_err(Into::into))?;
+        }
     }
     if old.mic != new.mic || old.trigger != new.trigger {
         let _ = app.state::<Pill>().cmds.send(Cmd::Reload);
@@ -367,14 +415,48 @@ fn watch_cursor(window: WebviewWindow) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn place(window: &WebviewWindow) -> tauri::Result<()> {
-    if let Some(m) = window.primary_monitor()? {
-        let (area, scale) = (m.work_area(), m.scale_factor());
-        let x = area.position.x as f64 + (area.size.width as f64 - WIDTH * scale) / 2.0;
-        let y = area.position.y as f64 + area.size.height as f64 - HEIGHT * scale;
-        window.set_position(tauri::PhysicalPosition::new(x as i32, y as i32))?;
+/// Najmniejsza odległość środka pigułki od brzegu ekranu: z boku i z góry lub dołu.
+const EDGE: [f64; 2] = [44.0, 23.0];
+/// Tak blisko środka ekranu pigułka sama się wyrównuje.
+const SNAP: f64 = 14.0;
+
+fn wanted_place(s: &Settings) -> Option<[f64; 2]> {
+    s.pill.map(|p| p.map(f64::from))
+}
+
+/// Stawia pigułkę środkiem w danym punkcie ekranu albo na środku dołu. Okno jest szersze
+/// od niej i nie wystaje za ekran, więc pigułka dowiaduje się, w którym jego miejscu ma być.
+fn place(window: &WebviewWindow, center: Option<[f64; 2]>) -> tauri::Result<()> {
+    // Monitor mógł zostać odłączony; wtedy pigułka wraca na środek dołu głównego.
+    let on = |p: &[f64; 2]| {
+        window.available_monitors().ok()?.into_iter().find(|m| {
+            let (at, size) = (m.position(), m.size());
+            let inside = |v: f64, from: i32, len: u32| v >= f64::from(from) && v < f64::from(from) + f64::from(len);
+            inside(p[0], at.x, size.width) && inside(p[1], at.y, size.height)
+        })
+    };
+    let found = center.and_then(|p| on(&p).map(|m| (m, Some(p))));
+    let Some((m, center)) = found.or(window.primary_monitor()?.map(|m| (m, None))) else { return Ok(()) };
+    let (area, scale) = (m.work_area(), m.scale_factor());
+    let from = [f64::from(area.position.x), f64::from(area.position.y)];
+    let size = [f64::from(area.size.width), f64::from(area.size.height)];
+    let middle = from[0] + size[0] / 2.0;
+    let mut c = center.unwrap_or([middle, f64::INFINITY]);
+    if (c[0] - middle).abs() < SNAP * scale {
+        c[0] = middle;
     }
-    Ok(())
+    let own = [WIDTH * scale, HEIGHT * scale];
+    let mut corner = [0.0; 2];
+    for i in 0..2 {
+        let edge = EDGE[i] * scale;
+        c[i] = c[i].min(from[i] + size[i] - edge).max(from[i] + edge);
+        // W pionie pigułka stoi nisko w oknie, bo tak stała zawsze; w poziomie na środku.
+        let lead = if i == 0 { own[0] / 2.0 } else { own[1] - edge };
+        corner[i] = (c[i] - lead).min(from[i] + size[i] - own[i]).max(from[i]).round();
+    }
+    window.set_position(tauri::PhysicalPosition::new(corner[0] as i32, corner[1] as i32))?;
+    window.state::<Pill>().place.lock().unwrap().center = c;
+    window.emit_to("pill", "anchor", [(c[0] - corner[0]) / scale, (c[1] - corner[1]) / scale])
 }
 
 fn build_pill(app: &AppHandle) -> anyhow::Result<WebviewWindow> {
@@ -401,9 +483,10 @@ fn build_pill(app: &AppHandle) -> anyhow::Result<WebviewWindow> {
         w.set_accept_focus(false);
         w.set_focus_on_map(false);
     }
-    place(&window)?;
+    let wanted = wanted_place(&app.state::<Arc<Store>>().get());
+    place(&window, wanted)?;
     window.show()?;
-    place(&window)?;
+    place(&window, wanted)?;
     #[cfg(windows)]
     watch_cursor(window.clone())?;
     Ok(window)
@@ -562,7 +645,7 @@ fn main() -> anyhow::Result<()> {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_page(app, "start");
         }))
-        .manage(Pill { cmds, ready: ready.clone() })
+        .manage(Pill { cmds, ready: ready.clone(), place: Default::default() })
         .manage(Engine {
             status: Mutex::new(Status { phase: "loading", ..Default::default() }),
             go: go_tx,
@@ -573,7 +656,7 @@ fn main() -> anyhow::Result<()> {
         .manage(store.clone())
         .manage(history.clone())
         .invoke_handler(tauri::generate_handler![
-            toggle, cancel, pill_ready, set_region, status, go, version, show_main, copy_text,
+            toggle, cancel, pill_ready, pill_drag, set_region, status, go, version, show_main, copy_text,
             settings_get, settings_set, preview, autostart, mics, meter, totals_list, mouse_access, mouse_allow, mouse_allowed, mouse_forbid, mouse_pick,
             update::update_status, update::update_check, update::update_install, history_list, history_delete, history_restore, history_clear
         ])

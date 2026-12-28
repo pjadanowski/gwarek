@@ -28,9 +28,10 @@ jobs:
       # Dwie kopie z testowym kluczem i adresem, żeby sprawdzić samą aktualizację.
       - name: Wersje do testu aktualizacji
         run: |
+          exec > >(tee -a build.log) 2>&1
           curl -fsSLo minisign.zip https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip
           mkdir -p tools && unzip -qo minisign.zip -d tools
-          export PATH="$(dirname "$(find "$PWD/tools" -name minisign.exe | head -1)"):$PATH"
+          export PATH="$PWD/tools/minisign-win64/x86_64:$PATH"
           minisign -G -W -f -p test.pub -s test.key
           export GWAREK_UPDATE_KEY="$(tail -1 test.pub | tr -d '\r')" GWAREK_UPDATE_URL=http://127.0.0.1:8123/latest-windows.json
           GWAREK_VERSION=9.0.0 cargo build --release --locked -p gwarek && cp target/release/gwarek.exe out/test-stary.exe

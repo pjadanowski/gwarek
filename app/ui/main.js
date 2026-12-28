@@ -360,6 +360,7 @@ function settingsPage() {
       setting("Uruchamiaj po zalogowaniu", "Bez otwierania tego okna.", auto, "label"),
       setting("Aktualizacje", el("span", { id: "upnote" }), el("button", { className: "btn", id: "upgo" })),
       setting("Sprawdzaj aktualizacje", "Co 6 godzin. Nowa wersja instaluje się dopiero po kliknięciu.", checks, "label"),
+      setting("Położenie pigułki", "Przeciągnij ją myszą tam, gdzie Ci pasuje.", el("button", { className: "btn", id: "center", textContent: "Wróć na środek dołu", disabled: !settings.pill, onclick: async (e) => { if (await save((s) => { s.pill = null; })) e.target.disabled = true; } })),
       setting("Motyw", "", pick("Motyw", settings.theme, [["system", "Jak w systemie"], ["light", "Jasny"], ["dark", "Ciemny"]], (s) => save((x) => { x.theme = s.value; })))),
     group("Prywatność",
       setting("Zapisuj historię", "Tylko na tym komputerze. Dźwięku Gwarek nigdy nie zapisuje.", toggle(settings.save_history, (e) => save((s) => { s.save_history = e.target.checked; })), "label"),
@@ -530,6 +531,7 @@ await listen("status", async (e) => {
   drawStatus();
   $("#keys")?.replaceChildren(keycaps(status.keys));
 });
+await listen("settings", async () => { settings = await invoke("settings_get"); if ($("#center")) $("#center").disabled = !settings.pill; });
 await listen("update", (e) => { update = e.payload; drawUpdate(); });
 await listen("download", ({ payload: [have, all] }) => {
   const fill = $(".prog i"), text = $("#bytes");

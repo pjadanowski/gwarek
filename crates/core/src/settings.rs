@@ -48,6 +48,8 @@ pub struct Settings {
     pub style: Style,
     pub words: Vec<Word>,
     pub check_updates: bool,
+    /// Środek pigułki na ekranie w pikselach; nic = na środku dołu.
+    pub pill: Option<[i32; 2]>,
 }
 
 impl Default for Settings {
@@ -64,6 +66,7 @@ impl Default for Settings {
             style: Style::default(),
             words: Vec::new(),
             check_updates: true,
+            pill: None,
         }
     }
 }

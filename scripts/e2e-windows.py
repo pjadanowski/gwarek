@@ -229,7 +229,23 @@ click(mid, a.bottom - 14)
 check("klik w pigułkę nie trafia do okna", seen()["clicks"] == 1, seen()["clicks"])
 time.sleep(0.4); shot("9-bez-trzymania"); talk()
 expect("klik w pigułkę i mowa", n)
-u.SetCursorPos(200, 200); time.sleep(1)
+u.SetCursorPos(200, 200); time.sleep(3)
+
+# ---------- przesuwanie pigułki ----------
+n = count()
+u.SetCursorPos(int(mid), a.bottom - 23); time.sleep(0.8); mouse(2)
+for i in range(1, 31):
+    u.SetCursorPos(int(mid + (a.left + 60 - mid) * i / 30), int(a.bottom - 23 - 300 * i / 30)); time.sleep(0.02)
+time.sleep(0.3); shot("9b-przesuwanie"); mouse(4); time.sleep(0.5)
+pos = call("settings_get")["pill"]
+check("przeciągnięta pigułka zostaje", pos and abs(pos[0] - 60) < 12 and abs(pos[1] - (a.bottom - 323)) < 12, pos)
+u.SetCursorPos(600, 100); time.sleep(1.5); shot("9c-przesunieta")
+clear(); click(mid, a.bottom - 23)
+check("stare miejsce jest wolne, a przesuwanie nie nagrywa", seen()["clicks"] == 1 and count() == n, seen()["clicks"])
+clear(); click(*pos); time.sleep(0.4); shot("9d-nagranie-z-boku"); talk()
+expect("klik w przesuniętą pigułkę i mowa", n)
+s = call("settings_get"); s["pill"] = None; call("settings_set", settings=s); time.sleep(0.5)
+u.SetCursorPos(200, 200); time.sleep(1); shot("9e-na-srodku")
 
 # ---------- schowek, autostart, jedno uruchomienie ----------
 call("copy_text", text="ąę\nłó")

@@ -37,7 +37,7 @@ Pierwsze uruchomienie prowadzi przez pobranie modelu (488 MB), zgody GNOME i pr�
 
 - Przytrzymaj `Super+Alt+Spacja`, mów, puść. Tekst wklei się przy kursorze i zostanie w schowku. Skrót, mikrofon i czas ciszy zmienisz w Ustawieniach.
 - Przycisk myszy (Ustawienia, „Przycisk myszy”): GNOME nie przekazuje go programom, więc Gwarek po podaniu hasła administratora dodaje regułę `/etc/udev/rules.d/70-gwarek-mouse.rules`. Od tej pory programy na Twoim koncie mogą odczytywać ruchy i kliknięcia myszy, ale nie klawiaturę. Przycisk „Usuń” pozwala to cofnąć.
-- Bez trzymania: stuknij skrót albo kliknij mały pasek na dole ekranu. Nagranie kończy się samo po 2 s ciszy albo po kliknięciu. Prawy przycisk anuluje.
+- Bez trzymania: stuknij skrót albo kliknij mały pasek na dole ekranu. Nagranie kończy się samo po 2 s ciszy albo po kliknięciu. Prawy przycisk anuluje. Pasek można przeciągnąć myszą w inne miejsce ekranu.
 - Okno (Start, Słownik, Styl, Ustawienia) otwiera się przy starcie (`--hidden` je pomija), z zasobnika, prawym klikiem na pasku albo ponownym uruchomieniem programu.
 - Historia leży niezaszyfrowana w `~/.local/share/gwarek/history.jsonl`, czytelna tylko dla właściciela pliku. Można ją wyłączyć albo usuwać po czasie. `totals.jsonl` obok zawiera same liczby do statystyk.
 - Ustawienia: `~/.config/gwarek/settings.json`. Opcje wiersza poleceń (`--trigger`, `--mic`, `--auto-stop`) mają przed nimi pierwszeństwo.

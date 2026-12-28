@@ -23,6 +23,7 @@ let w = IDLE_W, h = IDLE_H, opacity = 0, collapse = 0, check = 0, phase = 0, bli
 let level = 0, smooth = 0, beak = 0, levels = Array(BARS).fill(0), bars = Array(BARS).fill(0), lastPush = 0;
 let bg = [...DARK], setup = false, moved = 0;
 let since = 0, holdUntil = 0, hovered = false, overStop = false, last = 0, running = false, sentRegion = "";
+let anchor = null, grab = null, dragged = false, asked = false; // środek pigułki w oknie i przesuwanie jej myszą
 
 const width = (text, font) => { c.font = font; return c.measureText(text).width; };
 const keyList = () => keys.split("+").map((k) => k.trim()).filter(Boolean);
@@ -125,18 +126,24 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
-const box = () => ({ x: (innerWidth - w) / 2, y: innerHeight - SHADOW - h });
+/** Pigułka rośnie od swojego środka, ale nie wychodzi poza okno, czyli i poza ekran. */
+const inside = (v, size, all) => Math.max(SHADOW, Math.min(all - SHADOW - size, v - size / 2));
+function box() {
+  const [x, y] = anchor ?? [innerWidth / 2, innerHeight - SHADOW - IDLE_H / 2];
+  return { x: inside(x, w, innerWidth), y: inside(y, h, innerHeight) };
+}
 
 /** Mysz łapie tylko sama pigułka i tylko wtedy, gdy jest w co kliknąć. Nagranie zawsze da się zatrzymać. */
 function region() {
   const b = box(), active = state === "idle" || LIVE.includes(state);
   const extra = state === "idle" && !hovered ? 8 : 0;
-  const r = active
+  // W trakcie przesuwania kursor może wyprzedzić pigułkę i nie wolno go zgubić.
+  const r = dragged ? { x: -5000, y: -5000, w: 10000, h: 10000 } : active
     ? { x: Math.floor(b.x - extra), y: Math.floor(b.y - extra), w: Math.ceil(w + 2 * extra), h: Math.ceil(h + 2 * extra) }
     : { x: 0, y: 0, w: 0, h: 0 };
   const key = `${r.x},${r.y},${r.w},${r.h}`;
   if (key !== sentRegion) { sentRegion = key; send("set_region", { region: r }); }
-  if (!active) hovered = false;
+  if (!active && !dragged) hovered = false;
 }
 
 function capsule(x, y, cw, ch, r, color) {
@@ -270,22 +277,53 @@ function content(x, cy) {
   if (also) { const end = tx + width(shown, F.label); text(ALSO, end, cy, F.soft, "rgba(255,255,255,.82)"); }
 }
 
-canvas.addEventListener("mouseenter", () => { hovered = true; moved = performance.now(); wake(); });
 canvas.addEventListener("mouseleave", () => { hovered = overStop = false; wake(); });
 canvas.addEventListener("mousemove", (e) => {
-  hovered = true;
+  // Zaraz po przesuwaniu przychodzą jeszcze ruchy spoza pigułki.
+  const b = box();
+  hovered = dragged || (e.clientX >= b.x - 9 && e.clientX <= b.x + w + 9 && e.clientY >= b.y - 9 && e.clientY <= b.y + h + 9);
   moved = performance.now();
   overStop = LIVE.includes(state);
-  canvas.style.cursor = state === "idle" || overStop ? "pointer" : "default";
+  canvas.style.cursor = dragged ? "grabbing" : state === "idle" || overStop ? "pointer" : "default";
   wake();
 });
-canvas.addEventListener("click", () => { if (state === "idle" || LIVE.includes(state)) send("toggle"); });
+canvas.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  grab = [e.screenX, e.screenY];
+  dragged = false;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!grab) return;
+  if (!dragged) {
+    // Drżąca ręka przy kliknięciu to jeszcze nie przesuwanie.
+    if (Math.hypot(e.screenX - grab[0], e.screenY - grab[1]) < 6) return;
+    dragged = true;
+    region();
+    send("pill_drag", { step: "start" });
+  }
+  if (asked) return;
+  asked = true;
+  requestAnimationFrame(() => { asked = false; if (grab) send("pill_drag", { step: "move" }); });
+});
+function drop() {
+  if (grab && dragged) {
+    send("pill_drag", { step: "end" });
+    // Kliknięcie przychodzi zaraz po puszczeniu przycisku i nie ma wtedy włączyć nagrywania.
+    setTimeout(() => { dragged = hovered = false; canvas.style.cursor = ""; wake(); region(); }, 50);
+  }
+  grab = null;
+}
+canvas.addEventListener("pointerup", drop);
+canvas.addEventListener("pointercancel", drop);
+canvas.addEventListener("click", () => { if (dragged) return; if (state === "idle" || LIVE.includes(state)) send("toggle"); });
 canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); send(LIVE.includes(state) ? "cancel" : "show_main"); });
 
 Promise.all([400, 600, 700].map((n) => document.fonts.load(`${n} 14px Figtree`, "aż"))).catch(() => {}).then(async () => {
   await tauri?.event.listen("ui", (e) => show(e.payload));
+  await tauri?.event.listen("anchor", (e) => { anchor = e.payload; wake(); });
   // Windows: pod przezroczystym oknem przeglądarka nie widzi, że kursor już zjechał.
-  await tauri?.event.listen("leave", () => { hovered = overStop = false; wake(); });
+  await tauri?.event.listen("leave", () => { if (dragged) return; hovered = overStop = false; wake(); });
   wake();
   send("pill_ready");
 });
