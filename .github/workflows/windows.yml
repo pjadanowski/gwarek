@@ -30,7 +30,7 @@ jobs:
         run: |
           exec > >(tee -a build.log) 2>&1
           curl -fsSLo minisign.zip https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip
-          mkdir -p tools && unzip -qo minisign.zip -d tools
+          python -m zipfile -e minisign.zip tools
           export PATH="$PWD/tools/minisign-win64/x86_64:$PATH"
           minisign -G -W -f -p test.pub -s test.key
           export GWAREK_UPDATE_KEY="$(tail -1 test.pub | tr -d '\r')" GWAREK_UPDATE_URL=http://127.0.0.1:8123/latest-windows.json
