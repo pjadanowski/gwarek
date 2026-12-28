@@ -2,7 +2,8 @@
 use anyhow::{bail, Context, Result};
 use ashpd::desktop::clipboard::{Clipboard, SetSelectionOptions};
 use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
-use crate::keyboard::{Held, Keyboard};
+use crate::keyboard::Keyboard;
+pub use crate::system::*;
 use ashpd::desktop::remote_desktop::{DeviceType, RemoteDesktop, SelectDevicesOptions};
 use ashpd::desktop::{PersistMode, Session};
 use futures_util::StreamExt;
@@ -12,19 +13,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch, Notify};
-
-/// Ścieżka, pod którą program da się uruchomić ponownie. W AppImage `current_exe` to katalog,
-/// który znika po zamknięciu.
-pub fn exe() -> Result<PathBuf> {
-    match std::env::var_os("APPIMAGE") {
-        Some(p) => Ok(p.into()),
-        None => {
-            // Po podmianie pliku na nowszy Linux dopisuje to do ścieżki działającego programu.
-            let path = std::env::current_exe()?;
-            Ok(path.to_str().and_then(|p| p.strip_suffix(" (deleted)")).map_or(path.clone(), PathBuf::from))
-        }
-    }
-}
 
 fn autostart_file() -> Result<PathBuf> {
     let home = std::env::var_os("HOME").context("brak zmiennej HOME")?;
@@ -48,36 +36,42 @@ pub fn set_autostart(on: bool) -> Result<()> {
     Ok(std::fs::write(file, entry)?)
 }
 
-pub const APP_ID: &str = "dev.gwarek.Gwarek";
 const TEXT_MIMES: [&str; 3] = ["text/plain;charset=utf-8", "text/plain", "UTF8_STRING"];
 
-pub fn data_dir() -> Result<PathBuf> {
-    let dir = crate::engine::models_dir()?.parent().context("brak katalogu danych")?.to_owned();
-    std::fs::create_dir_all(&dir)?;
-    Ok(dir)
+fn menu_file() -> Result<PathBuf> {
+    let home = std::env::var_os("HOME").context("brak zmiennej HOME")?;
+    Ok(PathBuf::from(home).join(".local/share/applications").join(format!("{APP_ID}.desktop")))
+}
+
+/// `StartupWMClass` łączy okno z tym wpisem; bez niego dock pokazuje ogólną ikonę.
+fn menu_entry(icon: &std::path::Path) -> Result<String> {
+    Ok(format!(
+        "[Desktop Entry]\nType=Application\nName=Gwarek\nComment=Dyktowanie głosem\nExec=\"{}\"\nIcon={}\nCategories=Utility;\nStartupWMClass=gwarek\n",
+        exe()?.display(),
+        icon.display()
+    ))
+}
+
+pub fn add_to_menu(icon: &std::path::Path) -> Result<()> {
+    let file = menu_file()?;
+    std::fs::create_dir_all(file.parent().context("zła ścieżka menu")?)?;
+    Ok(std::fs::write(file, menu_entry(icon)?)?)
 }
 
 /// GNOME 50 daje portale tylko programom z plikiem .desktop o zgodnej nazwie.
 /// Aplikacja wpisuje tam siebie (`app` = ikona); narzędzie diagnostyczne tylko uzupełnia brak.
 pub async fn register_as(app: Option<&std::path::Path>) -> Result<()> {
-    let home = std::env::var_os("HOME").context("brak zmiennej HOME")?;
-    let dir = PathBuf::from(home).join(".local/share/applications");
-    let file = dir.join(format!("{APP_ID}.desktop"));
-    let exe = exe()?;
+    let file = menu_file()?;
     let entry = match app {
-        Some(icon) => format!(
-            "[Desktop Entry]\nType=Application\nName=Gwarek\nComment=Dyktowanie głosem\nExec=\"{}\"\nIcon={}\nCategories=Utility;\nStartupWMClass=gwarek\n",
-            exe.display(),
-            icon.display()
-        ),
+        Some(icon) => menu_entry(icon)?,
         None => format!(
             "[Desktop Entry]\nType=Application\nName=Gwarek\nComment=Dyktowanie głosem\nExec=\"{}\" run\nTerminal=true\nNoDisplay=true\n",
-            exe.display()
+            exe()?.display()
         ),
     };
     let current = std::fs::read_to_string(&file).ok();
     if current.is_none() || (app.is_some() && current.as_deref() != Some(entry.as_str())) {
-        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(file.parent().context("zła ścieżka menu")?)?;
         std::fs::write(&file, entry)?;
         // GNOME potrzebuje chwili, żeby zauważyć zmianę.
         tokio::time::sleep(Duration::from_secs(2)).await;
@@ -103,12 +97,6 @@ pub async fn check() -> Result<()> {
     session.close().await?;
     println!("wklejanie (v{}) i schowek (v{}): OK", rd.version(), cb.version());
     Ok(())
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Key {
-    Down,
-    Up,
 }
 
 /// GNOME opisuje skrót zdaniem w rodzaju „Proszę nacisnąć <Alt><Super>space”.
@@ -169,25 +157,24 @@ pub async fn shortcut(trigger: &str) -> Result<(String, mpsc::UnboundedReceiver<
     Ok((label, rx))
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum PasteKeys {
-    /// Ctrl+Shift+V w terminalu, w innych programach Ctrl+V.
-    Auto,
-    CtrlV,
-    CtrlShiftV,
-    ShiftInsert,
+/// Kody evdev: 29 Ctrl, 42 Shift, 47 V, 110 Insert.
+async fn codes(keys: PasteKeys) -> &'static [u32] {
+    match keys {
+        PasteKeys::Auto if crate::focus::in_terminal().await => &[29, 42, 47],
+        PasteKeys::Auto | PasteKeys::CtrlV => &[29, 47],
+        PasteKeys::CtrlShiftV => &[29, 42, 47],
+        PasteKeys::ShiftInsert => &[42, 110],
+    }
 }
 
-impl PasteKeys {
-    /// Kody evdev: 29 Ctrl, 42 Shift, 47 V, 110 Insert.
-    async fn codes(self) -> &'static [u32] {
-        match self {
-            Self::Auto if crate::focus::in_terminal().await => &[29, 42, 47],
-            Self::Auto | Self::CtrlV => &[29, 47],
-            Self::CtrlShiftV => &[29, 42, 47],
-            Self::ShiftInsert => &[42, 110],
-        }
-    }
+/// Awaryjnie, bez sesji portalu: żeby podyktowany tekst nie przepadł.
+pub async fn copy(text: &str) -> Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut child = tokio::process::Command::new("wl-copy").stdin(std::process::Stdio::piped()).spawn()?;
+    child.stdin.take().context("wl-copy bez wejścia")?.write_all(text.as_bytes()).await?;
+    let status = tokio::time::timeout(Duration::from_secs(2), child.wait()).await??;
+    anyhow::ensure!(status.success(), "wl-copy: {status}");
+    Ok(())
 }
 
 pub struct Paster {
@@ -243,7 +230,7 @@ impl Paster {
             .response()
             .context("brak zgody na wklejanie")?;
         if let Some(t) = started.restore_token() {
-            write_private(&token_file, t)?; // token jest jednorazowy, zawsze zapisujemy nowy
+            private().write(true).truncate(true).open(&token_file)?.write_all(t.as_bytes())?; // token jest jednorazowy, zawsze zapisujemy nowy
         }
         anyhow::ensure!(started.devices().contains(DeviceType::KEYBOARD), "nie przyznano dostępu do klawiatury");
         anyhow::ensure!(started.is_clipboard_enabled(), "nie przyznano dostępu do schowka");
@@ -295,7 +282,7 @@ impl Paster {
     /// Wkleja tekst i zostawia go w schowku, żeby można było wkleić go jeszcze raz gdzie indziej.
     /// Zwraca chwilę odebrania tekstu przez program albo None, gdy nikt go nie pobrał.
     pub async fn paste(&self, text: &str, keys: PasteKeys) -> Result<Option<Instant>> {
-        let codes = keys.codes().await;
+        let codes = codes(keys).await;
         *self.text.lock().unwrap() = text.to_owned();
         self.clipboard
             .set_selection(&self.session, SetSelectionOptions::default().set_mime_types(&TEXT_MIMES))
@@ -307,31 +294,6 @@ impl Paster {
         let taken = tokio::time::timeout(Duration::from_millis(1500), self.taken.notified()).await;
         Ok(taken.is_ok().then(Instant::now))
     }
-}
-
-fn write_private(path: &PathBuf, text: &str) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
-    f.write_all(text.as_bytes())?;
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn shortcut_names_are_readable() {
-        assert_eq!(super::readable("Proszę nacisnąć <Alt><Super>space"), "Super+Alt+Spacja");
-        assert_eq!(super::readable("Press <Shift><Control>d"), "Ctrl+Shift+D");
-        assert_eq!(super::readable("F9"), "F9");
-    }
-}
-
-/// Co użytkownik wybrał w powiadomieniu o aktualizacji.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Notice {
-    Install,
-    Later,
-    Open,
 }
 
 const NOTICE: &str = "update";
@@ -363,4 +325,14 @@ pub async fn offer_update(version: &str, notes: &str) -> Result<Notice> {
 pub async fn notify(title: &str, body: &str) -> Result<()> {
     use ashpd::desktop::notification::{Notification, NotificationProxy};
     Ok(NotificationProxy::new().await?.add_notification(NOTICE, Notification::new(title).body(body)).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn shortcut_names_are_readable() {
+        assert_eq!(super::readable("Proszę nacisnąć <Alt><Super>space"), "Super+Alt+Spacja");
+        assert_eq!(super::readable("Press <Shift><Control>d"), "Ctrl+Shift+D");
+        assert_eq!(super::readable("F9"), "F9");
+    }
 }

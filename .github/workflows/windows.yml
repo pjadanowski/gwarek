@@ -1,0 +1,82 @@
+# Budowanie i prawdziwe dyktowanie w Windowsie. Wołają to testy i wydanie.
+name: Windows
+on: { workflow_call: }
+jobs:
+  build:
+    permissions: { contents: write }
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: windows-${{ hashFiles('Cargo.lock', '.cargo/config.toml') }}
+      - run: cargo test --release -p gwarek-core --locked 2>&1 | tee build.log
+      - name: Instalator
+        working-directory: app
+        run: npx --yes @tauri-apps/cli@2.13.1 build -- --locked 2>&1 | tee -a ../build.log
+      - name: Zbierz pliki
+        run: |
+          mkdir -p out && rm -f out/*
+          cp target/release/gwarek.exe out/
+          cp target/release/bundle/nsis/*-setup.exe out/
+          rm -r target/release/bundle
+      # Dwie kopie z testowym kluczem i adresem, żeby sprawdzić samą aktualizację.
+      - name: Wersje do testu aktualizacji
+        run: |
+          curl -fsSLo minisign.zip https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-win64.zip
+          mkdir -p tools && unzip -qo minisign.zip -d tools
+          export PATH="$(dirname "$(find "$PWD/tools" -name minisign.exe | head -1)"):$PATH"
+          minisign -G -W -f -p test.pub -s test.key
+          export GWAREK_UPDATE_KEY="$(tail -1 test.pub | tr -d '\r')" GWAREK_UPDATE_URL=http://127.0.0.1:8123/latest-windows.json
+          GWAREK_VERSION=9.0.0 cargo build --release --locked -p gwarek && cp target/release/gwarek.exe out/test-stary.exe
+          GWAREK_VERSION=9.0.1 cargo build --release --locked -p gwarek && cp target/release/gwarek.exe out/test-nowy.exe
+          scripts/package.sh 9.0.1 http://127.0.0.1:8123 test.key out/wydanie "Próbna aktualizacja" windows=out/test-nowy.exe
+      - name: TYMCZASOWE wyniki
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p w && cp -r build.log w/ 2>/dev/null || true
+          cd w && git init -q -b wyniki-build && git add -A && git -c user.name=ci -c user.email=ci@example.invalid commit -qm wyniki --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" wyniki-build
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out, if-no-files-found: error }
+
+  dictate:
+    permissions: { contents: write }
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: out }
+      - name: Wirtualny mikrofon
+        run: |
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile cable.zip
+          Expand-Archive cable.zip cable
+          Get-ChildItem cable -Filter *.cat | ForEach-Object { (Get-AuthenticodeSignature $_.FullName).SignerCertificate } | Sort-Object Thumbprint -Unique | ForEach-Object {
+            Export-Certificate -Cert $_ -FilePath cable.cer | Out-Null
+            Import-Certificate -FilePath cable.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+          }
+          Start-Service audiosrv
+          Start-Process cable\VBCABLE_Setup_x64.exe -ArgumentList '-i','-h' -Wait
+          Start-Sleep 5
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+      - run: python -m pip install --quiet pillow websocket-client
+      - run: python scripts/e2e-windows.py out wyniki
+        env: { PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: wyniki-windows, path: wyniki }
+      - name: TYMCZASOWE wyniki
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p w && cp -r wyniki w/ 2>/dev/null || true
+          cd w && git init -q -b wyniki-e2e && git add -A && git -c user.name=ci -c user.email=ci@example.invalid commit -qm wyniki --allow-empty
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" wyniki-e2e

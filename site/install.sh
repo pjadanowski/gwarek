@@ -36,7 +36,8 @@ main() {
   cp "$dir/gwarek" "$bin/gwarek.new"
   chmod 755 "$bin/gwarek.new"
   mv -f "$bin/gwarek.new" "$bin/gwarek"
-  echo "Gotowe: $bin/gwarek"
+  "$bin/gwarek" --register || echo "Nie udało się dodać Gwarka do menu aplikacji; zrobi to sam przy pierwszym uruchomieniu."
+  echo "Gotowe. Gwarek jest w menu aplikacji."
   [ -z "$missing" ] || echo "Doinstaluj jeszcze: sudo apt install$missing"
   if pgrep -u "$(id -u)" -x gwarek >/dev/null; then
     echo "Gwarek już działa. Zakończ go z ikony przy zegarze, a potem uruchom: $bin/gwarek"

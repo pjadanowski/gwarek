@@ -18,7 +18,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const tauri = window.__TAURI__;
 const send = (cmd, args) => tauri?.core.invoke(cmd, args).catch(console.error);
 
-let state = "loading", label = "Uruchamiam", keys = "Super+Alt+Spacja";
+let state = "loading", label = "Uruchamiam", keys = `${navigator.userAgent.includes("Windows") ? "Win" : "Super"}+Alt+Spacja`;
 let w = IDLE_W, h = IDLE_H, opacity = 0, collapse = 0, check = 0, phase = 0, blink = 0, blinkT = -1;
 let level = 0, smooth = 0, levels = Array(BARS).fill(0), bars = Array(BARS).fill(0), lastPush = 0;
 let bg = [...DARK], setup = false, moved = 0;
@@ -280,6 +280,8 @@ canvas.addEventListener("contextmenu", (e) => { e.preventDefault(); send(LIVE.in
 
 Promise.all([400, 600, 700].map((n) => document.fonts.load(`${n} 14px Figtree`, "aż"))).catch(() => {}).then(async () => {
   await tauri?.event.listen("ui", (e) => show(e.payload));
+  // Windows: pod przezroczystym oknem przeglądarka nie widzi, że kursor już zjechał.
+  await tauri?.event.listen("leave", () => { hovered = overStop = false; wake(); });
   wake();
   send("pill_ready");
 });

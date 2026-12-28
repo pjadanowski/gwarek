@@ -3,7 +3,6 @@ use crate::history::{Entry, History};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,7 +21,7 @@ pub fn words(text: &str) -> usize {
 }
 
 fn path() -> Result<PathBuf> {
-    Ok(crate::desktop::data_dir()?.join("totals.jsonl"))
+    Ok(crate::system::data_dir()?.join("totals.jsonl"))
 }
 
 fn append(items: &[Total]) -> Result<()> {
@@ -31,7 +30,7 @@ fn append(items: &[Total]) -> Result<()> {
         text += &serde_json::to_string(t)?;
         text.push('\n');
     }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path()?)?;
+    let mut f = crate::system::private().append(true).open(path()?)?;
     Ok(f.write_all(text.as_bytes())?)
 }
 

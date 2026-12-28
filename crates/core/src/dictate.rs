@@ -1,7 +1,6 @@
 //! Pętla dyktowania: skrót lub kliknięcie -> mikrofon -> tekst -> wklejenie.
-use crate::desktop::{Key, PasteKeys, Paster};
+use crate::desktop::{modifiers, Held, Key, PasteKeys, Paster};
 use crate::history::History;
-use crate::keyboard::{modifiers, Held};
 use crate::engine::{models_dir, Engine, Msg, Outcome};
 use crate::mic::{self, Mic, Source};
 use crate::settings::Store;
@@ -103,16 +102,6 @@ async fn paste(paster: &mut Option<Paster>, text: &str, keys: PasteKeys) -> Resu
     anyhow::bail!("wklejanie nie działa mimo ponownego połączenia")
 }
 
-/// Awaryjnie, bez sesji portalu: żeby podyktowany tekst nie przepadł.
-async fn copy(text: &str) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
-    let mut child = tokio::process::Command::new("wl-copy").stdin(std::process::Stdio::piped()).spawn()?;
-    child.stdin.take().context("wl-copy bez wejścia")?.write_all(text.as_bytes()).await?;
-    let status = tokio::time::timeout(Duration::from_secs(2), child.wait()).await??;
-    anyhow::ensure!(status.success(), "wl-copy: {status}");
-    Ok(())
-}
-
 /// GNOME nie zgłasza puszczenia skrótu, gdy Super lub Alt puszczono przed Spacją,
 /// więc sami patrzymy, czy modyfikatory skrótu są jeszcze trzymane.
 async fn modifier_released(held: &mut Option<watch::Receiver<Held>>, mask: u32, since: Instant) {
@@ -152,7 +141,9 @@ pub async fn run(
     let (tx, rx) = std::sync::mpsc::channel();
     let (quiet, mut silence) = mpsc::unbounded_channel();
     std::thread::spawn(move || engine.serve(rx, quiet));
-    ui(Ui::Loading { label: "Czekam na zgodę GNOME".into() });
+    if cfg!(target_os = "linux") {
+        ui(Ui::Loading { label: "Czekam na zgodę GNOME".into() });
+    }
     // GNOME odmawia sesji m.in. przy zablokowanym ekranie; wtedy spróbujemy przy wklejaniu.
     let mut paster = match Paster::new().await {
         Ok(p) => Some(p),
@@ -192,7 +183,7 @@ pub async fn run(
         let limit = active.as_ref().map_or_else(Instant::now, |(_, since)| *since + MAX_RECORDING);
         let (key, at) = tokio::select! {
             e = keys.recv() => {
-                let (key, at) = e.context("portal skrótów przestał działać")?;
+                let (key, at) = e.context("system przestał zgłaszać skrót")?;
                 let previous = std::mem::replace(&mut last_down, (key == Key::Down).then_some(at));
                 if let (Key::Down, Some(before), Some(p)) = (key, previous, &paster) {
                     if p.held().borrow().is_repeat(mask, before, at) {
@@ -251,7 +242,7 @@ pub async fn run(
                     Err(e) => {
                         eprintln!("  nowy skrót: {e:#}");
                         store.update(|s| s.trigger = trigger.clone())?;
-                        ui(Ui::Error { text: "Skrót bez zmian, GNOME go nie przyjął".into() });
+                        ui(Ui::Error { text: "Skrót bez zmian, system go nie przyjął".into() });
                     }
                 }
                 ui(Ui::Changed { keys: label.clone(), mic: mic_name(&source) });
@@ -339,7 +330,7 @@ pub async fn run(
             Ok(done) => done.map(|t| (t - at).as_millis() as u64),
             Err(e) => {
                 eprintln!("  nie wkleiłem: {e:#}");
-                ui(match copy(&out.text).await {
+                ui(match crate::desktop::copy(&out.text).await {
                     Ok(()) => Ui::Info { text: "Nie wkleiłem. Tekst jest w schowku".into() },
                     Err(_) => Ui::Error { text: "Nie udało się wkleić".into() },
                 });

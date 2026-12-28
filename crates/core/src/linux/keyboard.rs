@@ -1,5 +1,6 @@
 //! Wirtualna klawiatura przez libei. W odróżnieniu od zwykłych wywołań portalu widzi też
 //! klawisze trzymane przez użytkownika, więc może poczekać, aż puści skrót.
+use crate::system::Held;
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use reis::ei;
@@ -13,48 +14,6 @@ use tokio::sync::{mpsc, oneshot, watch};
 const LOCKS: u32 = 0x2 | 0x10;
 /// Dłużej nie czekamy na puszczenie klawiszy; tekst zostaje wtedy w schowku.
 const PATIENCE: Duration = Duration::from_secs(3);
-
-/// Modyfikatory trzymane teraz i wszystkie widziane dotąd (maski XKB).
-#[derive(Clone, Copy, Default)]
-pub struct Held {
-    now: u32,
-    ever: u32,
-    /// Kiedy ostatnio któryś puszczono.
-    let_go: Option<Instant>,
-}
-
-impl Held {
-    fn update(&mut self, now: u32) {
-        if self.now & !now != 0 {
-            self.let_go = Some(Instant::now());
-        }
-        self.now = now;
-        self.ever |= now;
-    }
-
-    /// Przytrzymany skrót powtarza się jak litera. Nowe wciśnięcie poznajemy po tym,
-    /// że od poprzedniego puszczono któryś z klawiszy `mask`.
-    pub fn is_repeat(self, mask: u32, previous: Instant, at: Instant) -> bool {
-        mask != 0 && self.ever & mask == mask && !self.let_go.is_some_and(|t| t > previous && t < at)
-    }
-
-    /// Czy któryś z tych klawiszy jest puszczony. Zanim zobaczymy je choć raz, nie zgadujemy.
-    pub fn released(self, mask: u32) -> bool {
-        self.ever & mask == mask && self.now & mask != mask
-    }
-}
-
-/// Maska modyfikatorów z opisu skrótu, np. „Super+Alt+Spacja”.
-pub fn modifiers(shortcut: &str) -> u32 {
-    let bit = |k| match k {
-        "Shift" => 0x1,
-        "Ctrl" => 0x4,
-        "Alt" => 0x8,
-        "Super" => 0x40,
-        _ => 0,
-    };
-    shortcut.split('+').map(bit).sum()
-}
 
 struct Press {
     keys: &'static [u32],
@@ -182,37 +141,4 @@ fn tap(conn: &Connection, device: &Device, keys: &[u32], sequence: u32) -> Resul
 fn now_us() -> u64 {
     let t = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
     t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1000
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notices_released_shortcut_modifiers() {
-        let mask = modifiers("Super+Alt+Spacja");
-        assert_eq!(mask, 0x48);
-        assert_eq!(modifiers("F9"), 0);
-        assert!(!Held::default().released(mask));
-        let mut held = Held::default();
-        held.update(0x48);
-        assert!(!held.released(mask));
-        held.update(0x40);
-        assert!(held.released(mask));
-        assert!(!held.released(0));
-    }
-
-    #[test]
-    fn tells_repeats_from_new_presses() {
-        let mask = 0x48;
-        let first = Instant::now();
-        let mut held = Held::default();
-        assert!(!held.is_repeat(mask, first, first + PATIENCE));
-        held.update(mask);
-        assert!(held.is_repeat(mask, first, first + PATIENCE));
-        std::thread::sleep(Duration::from_millis(2));
-        held.update(0);
-        assert!(!held.is_repeat(mask, first, first + PATIENCE));
-        assert!(held.is_repeat(mask, first, first + Duration::from_millis(1)));
-    }
 }

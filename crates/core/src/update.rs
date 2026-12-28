@@ -1,13 +1,18 @@
 //! Aktualizacje programu: podpisany opis wydania z GitHuba i jeden plik wykonywalny.
+use crate::system;
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::env::consts::EXE_SUFFIX;
 use std::time::Duration;
+
+const PROGRAM: &str = if cfg!(windows) { "gwarek.exe" } else { "gwarek" };
 
 /// Tylko kompilacja testowa może mieć inny adres i klucz; gotowy program ich nie czyta.
 const URL: &str = match option_env!("GWAREK_UPDATE_URL") {
     Some(url) => url,
+    None if cfg!(windows) => "https://github.com/pjadanowski/gwarek/releases/latest/download/latest-windows.json",
     None => "https://github.com/pjadanowski/gwarek/releases/latest/download/latest.json",
 };
 const KEY: &str = match option_env!("GWAREK_UPDATE_KEY") {
@@ -37,10 +42,10 @@ fn number(version: &str) -> Option<[u32; 3]> {
 
 /// Program z katalogu kompilacji albo z miejsca bez prawa zapisu nie podmienia się sam.
 pub fn supported() -> bool {
-    let Ok(exe) = crate::desktop::exe() else { return false };
+    let Ok(exe) = system::exe() else { return false };
     let built = exe.components().any(|c| c.as_os_str() == "target");
-    let writable = exe.parent().is_some_and(|d| rustix::fs::access(d, rustix::fs::Access::WRITE_OK).is_ok());
-    cfg!(all(target_os = "linux", target_arch = "x86_64")) && !built && writable
+    let writable = exe.parent().is_some_and(system::writable);
+    cfg!(all(any(target_os = "linux", windows), target_arch = "x86_64")) && !built && writable
 }
 
 fn get(url: &str) -> Result<Vec<u8>> {
@@ -68,7 +73,7 @@ pub fn check() -> Result<Option<Release>> {
 }
 
 fn dir() -> Result<PathBuf> {
-    let dir = crate::desktop::data_dir()?.join("update");
+    let dir = system::data_dir()?.join("update");
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
 }
@@ -77,23 +82,22 @@ fn dir() -> Result<PathBuf> {
 pub fn download(release: &Release, pause: impl Fn()) -> Result<PathBuf> {
     ensure!(number(&release.version).is_some(), "zły numer wersji");
     let dir = dir()?;
-    let ready = dir.join(format!("gwarek-{}", release.version));
+    let ready = dir.join(format!("gwarek-{}{EXE_SUFFIX}", release.version));
     if ready.exists() && probe(&ready, &release.version).is_ok() {
         return Ok(ready);
     }
     for old in std::fs::read_dir(&dir)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("gwarek-")) {
         let _ = std::fs::remove_file(old.path());
     }
-    let free = rustix::fs::statvfs(&dir)?;
-    ensure!(free.f_bavail * free.f_frsize > release.size * 8, "Za mało miejsca na dysku na aktualizację");
+    ensure!(system::free_space(&dir)? > release.size * 8, "Za mało miejsca na dysku na aktualizację");
     // Nazwa z sumą: po zmianie wydania nie doklejamy do starego pliku.
     let part = dir.join(format!("{}.part", &release.sha256.get(..16).context("zła suma")?));
     crate::models::fetch(&release.url, &release.sha256, release.size, &part, |_, _| pause())?;
-    let tmp = dir.join("unpack");
+    let tmp = dir.join(format!("unpack{EXE_SUFFIX}"));
     let mut found = false;
     for entry in tar::Archive::new(flate2::read::GzDecoder::new(std::fs::File::open(&part)?)).entries()? {
         let mut entry = entry?;
-        if entry.path()?.file_name().is_some_and(|n| n == "gwarek") && entry.header().entry_type().is_file() {
+        if entry.path()?.file_name().is_some_and(|n| n == PROGRAM) && entry.header().entry_type().is_file() {
             let mut out = std::fs::File::create(&tmp)?;
             std::io::copy(&mut entry, &mut out)?;
             out.sync_all()?;
@@ -101,10 +105,10 @@ pub fn download(release: &Release, pause: impl Fn()) -> Result<PathBuf> {
         }
     }
     ensure!(found, "W aktualizacji brakuje programu");
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+    #[cfg(unix)]
+    std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
     probe(&tmp, &release.version)?;
-    std::fs::rename(&tmp, &ready)?;
+    system::rename(&tmp, &ready)?;
     let _ = std::fs::remove_file(part);
     Ok(ready)
 }
@@ -122,7 +126,7 @@ fn probe(path: &Path, version: &str) -> Result<()> {
 /// Podmienia program. Pod jego nazwą przez cały czas leży działający plik,
 /// a poprzednia wersja zostaje obok jako `gwarek.old`.
 pub fn install(ready: &Path) -> Result<PathBuf> {
-    let exe = crate::desktop::exe()?;
+    let exe = system::exe()?;
     swap(ready, &exe)?;
     Ok(exe)
 }
@@ -130,8 +134,18 @@ pub fn install(ready: &Path) -> Result<PathBuf> {
 fn swap(ready: &Path, exe: &Path) -> Result<()> {
     let (new, old) = (exe.with_extension("new"), exe.with_extension("old"));
     std::fs::copy(ready, &new).context("Nie mogę zapisać nowej wersji")?;
-    std::fs::File::open(&new)?.sync_all()?;
+    std::fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
     let _ = std::fs::remove_file(&old);
+    if cfg!(windows) {
+        // Działającego programu nie da się tu nadpisać, ale da się go przemianować.
+        system::rename(exe, &old).context("Nie mogę zachować poprzedniej wersji")?;
+        if let Err(e) = system::rename(&new, exe) {
+            system::rename(&old, exe).context("Nie mogę przywrócić programu; poprzednia wersja to gwarek.old")?;
+            return Err(e).context("Nie mogę podmienić programu");
+        }
+        let _ = std::fs::remove_file(ready);
+        return Ok(());
+    }
     std::fs::hard_link(exe, &old).or_else(|_| std::fs::copy(exe, &old).map(|_| ())).context("Nie mogę zachować poprzedniej wersji")?;
     std::fs::rename(&new, exe).context("Nie mogę podmienić programu")?;
     let _ = std::fs::remove_file(ready);

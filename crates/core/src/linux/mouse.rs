@@ -3,7 +3,7 @@
 //! Portal GNOME zna tylko klawiaturę, więc dodatkowe przyciski czytamy prosto z `/dev/input`.
 //! Wymaga to jednorazowej zgody administratora: reguła udev otwiera same myszy, bez klawiatur.
 //! Wybrany przycisk dostaje w jądrze nieużywany kod, żeby np. nie cofał stron w przeglądarce.
-use crate::desktop::Key;
+use crate::system::Key;
 use anyhow::{ensure, Context, Result};
 use std::collections::HashMap;
 use std::fs::File;

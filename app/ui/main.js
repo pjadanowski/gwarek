@@ -4,6 +4,7 @@ import { birdSvg } from "./bird.js";
 const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
 const $ = (s, r = document) => r.querySelector(s);
 const app = $("#app"), toast = $("#toast");
+const WIN = navigator.userAgent.includes("Windows"), SUPER = WIN ? "Win" : "Super";
 const STEP = 200, TYPING = 40; // słów na minutę na klawiaturze, do porównania
 const PATHS = {
   home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
@@ -43,7 +44,7 @@ function applyTheme() {
   if (settings.theme === "system") delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = settings.theme;
 }
-const keycaps = (keys) => el("span", { className: "keys" }, ...(keys || "Super+Alt+Spacja").split("+").map((k) => el("kbd", { textContent: k.trim() })));
+const keycaps = (keys) => el("span", { className: "keys" }, ...(keys || `${SUPER}+Alt+Spacja`).split("+").map((k) => el("kbd", { textContent: k.trim() })));
 
 function say(message, onUndo) {
   undo = onUndo;
@@ -450,13 +451,13 @@ function capture() {
     if (isSuper(e)) held = true;
     if (e.key === "Escape" || (["Tab", "Enter"].includes(e.key) && !e.ctrlKey && !e.altKey)) return;
     e.preventDefault();
-    const mods = [[e.ctrlKey, "CTRL", "Ctrl"], [held || e.metaKey, "LOGO", "Super"], [e.altKey, "ALT", "Alt"], [e.shiftKey, "SHIFT", "Shift"]].filter((m) => m[0]);
+    const mods = [[e.ctrlKey, "CTRL", "Ctrl"], [held || e.metaKey, "LOGO", SUPER], [e.altKey, "ALT", "Alt"], [e.shiftKey, "SHIFT", "Shift"]].filter((m) => m[0]);
     const key = keyName(e.code), alone = /^F\d+$|^(Pause|ScrollLock|ContextMenu|Insert)$/.test(e.code);
     const strong = mods.some((m) => m[1] !== "SHIFT");
     trigger = key && (strong || alone) ? [...mods.map((m) => m[1]), key[0]].join("+") : null;
     ok.disabled = !trigger;
     const shown = [...mods.map((m) => m[2]), key?.[1] ?? ""].filter(Boolean).join("+");
-    heard.textContent = trigger ? shown : key ? `${shown}: dodaj Ctrl, Alt albo Super` : shown || "Tego klawisza nie da się użyć";
+    heard.textContent = trigger ? shown : key ? `${shown}: dodaj Ctrl, Alt albo ${SUPER}` : shown || "Tego klawisza nie da się użyć";
   };
   d.addEventListener("keydown", onKey);
   d.addEventListener("keyup", onUp);
@@ -465,7 +466,7 @@ function capture() {
     d.removeEventListener("keydown", onKey);
     d.removeEventListener("keyup", onUp);
     if (d.returnValue !== "yes" || !trigger || trigger === settings.trigger) return;
-    if (await save((s) => { s.trigger = trigger; })) say("Potwierdź skrót w oknie GNOME, jeśli się pojawi");
+    if (await save((s) => { s.trigger = trigger; })) say(WIN ? "Skrót zmieniony" : "Potwierdź skrót w oknie GNOME, jeśli się pojawi");
   };
   d.showModal();
   d.focus();
@@ -475,7 +476,7 @@ const PAGES = { start, slownik: dictionary, styl: style, ustawienia: settingsPag
 
 // ---------- pierwsze uruchomienie ----------
 
-const STEPS = ["Model mowy", "Zgody systemu", "Mikrofon", "Pierwsze zdanie"];
+const STEPS = ["Model mowy", WIN ? "Uruchomienie" : "Zgody systemu", "Mikrofon", "Pierwsze zdanie"];
 const firstStep = () => (status.phase === "model" ? 0 : status.phase === "ready" ? step : 1);
 
 function drawFirst() {
@@ -487,7 +488,9 @@ function drawFirst() {
       status.downloading ? el("div", { className: "prog", attrs: { role: "progressbar", "aria-label": "Pobieranie" } }, el("i")) : null,
       status.downloading ? el("p", { className: "soft", id: "bytes", textContent: "Łączę…" }) : null, wrong,
       el("div", { className: "foot" }, main(status.downloading ? "Pobieram…" : wrong ? "Wznów pobieranie" : "Pobierz", () => invoke("go", { step: "download" }), status.downloading))],
-    () => [el("h2", { textContent: "GNOME zapyta o dwie rzeczy" }),
+    WIN ? () => [el("h2", { textContent: status.phase === "error" ? "Gwarek się nie uruchomił" : "Wczytuję model" }), wrong ?? el("p", { textContent: "Trwa to kilka sekund i dzieje się tylko przy starcie programu." }),
+      el("div", { className: "foot" }, status.phase === "error" ? main("Spróbuj ponownie", () => invoke("go", { step: "retry" })) : main("Chwila…", null, true))]
+    : () => [el("h2", { textContent: "GNOME zapyta o dwie rzeczy" }),
       el("p", {}, el("b", { textContent: "Zdalny pulpit" }), ", żeby Gwarek mógł wkleić tekst w miejscu kursora. Włącz tam „Zdalne sterowanie” i kliknij „Udostępnij”. Bez tej zgody tekst trafi tylko do schowka."),
       el("p", {}, el("b", { textContent: "Skrót klawiszowy" }), ", żeby wiedział, kiedy słuchać."),
       el("p", { className: "soft", textContent: "Gwarek nie ogląda ani nie nagrywa ekranu." }), wrong,
@@ -509,6 +512,7 @@ function drawFirst() {
 // ---------- zdarzenia ----------
 
 const level = (v) => document.querySelectorAll(".meter i").forEach((i) => { i.style.transform = `translateX(${v * 100 - 100}%)`; });
+document.documentElement.classList.toggle("win", WIN);
 document.onselectionchange = markSelection;
 document.addEventListener("keydown", (e) => {
   if (e.ctrlKey && e.key === "f" && $("#search")) { e.preventDefault(); $("#search").focus(); $("#search").select(); }

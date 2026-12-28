@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tokio::sync::{mpsc, Notify};
 
@@ -267,11 +267,25 @@ fn history_clear(history: State<Arc<History>>) -> Reply<()> {
 fn copy_text(text: String) {
     #[cfg(target_os = "linux")]
     gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD).set_text(&text);
+    #[cfg(windows)]
+    if let Err(e) = desktop::set_clipboard(&text) {
+        eprintln!("Gwarek: {e:#}");
+    }
 }
 
 #[tauri::command(async)]
 fn show_main(app: AppHandle) -> Reply<()> {
     text(open_main(&app, "start"))
+}
+
+/// Z menu i innych zdarzeń: w Windowsie tworzenie okna wprost stamtąd zawiesza program.
+fn show_page(app: &AppHandle, page: &str) {
+    let (app, page) = (app.clone(), page.to_owned());
+    std::thread::spawn(move || {
+        if let Err(e) = open_main(&app, &page) {
+            eprintln!("Gwarek: {e:#}");
+        }
+    });
 }
 
 fn open_main(app: &AppHandle, page: &str) -> anyhow::Result<()> {
@@ -317,8 +331,40 @@ fn set_region(window: WebviewWindow, region: Region) {
             }
         });
     }
-    #[cfg(not(target_os = "linux"))]
-    let _ = window.set_ignore_cursor_events(region.w * region.h == 0 || region.x + region.y < 0);
+    #[cfg(windows)]
+    {
+        *window.state::<Hole>().0.lock().unwrap() = [region.x, region.y, region.w, region.h];
+    }
+}
+
+/// Windows przepuszcza kliknięcia przez całe okno albo wcale, więc przełączamy to,
+/// gdy kursor wjeżdża na pigułkę i z niej zjeżdża.
+#[cfg(windows)]
+#[derive(Default)]
+struct Hole(Mutex<[i32; 4]>);
+
+#[cfg(windows)]
+fn watch_cursor(window: WebviewWindow) -> anyhow::Result<()> {
+    window.set_ignore_cursor_events(true)?;
+    let handle = window.hwnd()?.0 as isize;
+    std::thread::spawn(move || {
+        let mut inside = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(40));
+            let area = *window.state::<Hole>().0.lock().unwrap();
+            let now = desktop::cursor_over(handle, area);
+            if now != inside {
+                inside = now;
+                if window.set_ignore_cursor_events(!now).is_err() {
+                    return;
+                }
+                if !now {
+                    let _ = window.emit_to("pill", "leave", ());
+                }
+            }
+        }
+    });
+    Ok(())
 }
 
 fn place(window: &WebviewWindow) -> tauri::Result<()> {
@@ -358,6 +404,8 @@ fn build_pill(app: &AppHandle) -> anyhow::Result<WebviewWindow> {
     place(&window)?;
     window.show()?;
     place(&window)?;
+    #[cfg(windows)]
+    watch_cursor(window.clone())?;
     Ok(window)
 }
 
@@ -382,6 +430,26 @@ async fn demo(ui: dictate::Report) {
         ui(Ui::Error { text: "Nie udało się wkleić".into() });
         wait(6000).await;
     }
+}
+
+fn save_icon() -> anyhow::Result<std::path::PathBuf> {
+    let icon = desktop::data_dir()?.join("gwarek.png");
+    std::fs::write(&icon, include_bytes!("../icons/icon.png"))?;
+    Ok(icon)
+}
+
+/// Kończy program na prośbę systemu, żeby zdążył posprzątać.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+            return std::future::pending().await;
+        };
+        tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+    }
+    #[cfg(not(unix))]
+    std::future::pending::<()>().await
 }
 
 /// Czeka na konkretną zgodę; podwójne kliknięcie poprzedniej się nie liczy.
@@ -421,7 +489,8 @@ async fn work(
         };
         set_status(&app, |s| (s.downloading, s.error) = (false, error));
     }
-    if !store.get().welcomed {
+    // Tylko GNOME pyta o zgody, które trzeba najpierw zapowiedzieć.
+    if cfg!(target_os = "linux") && !store.get().welcomed {
         set_status(&app, |s| s.phase = "consent");
         ui(Ui::Setup);
         wait_for(&mut steps, Go::Consent).await;
@@ -430,9 +499,7 @@ async fn work(
         set_status(&app, |s| (s.phase, s.error) = ("loading", None));
         while cmds.try_recv().is_ok() {} // kliknięcia sprzed gotowości
         let result = async {
-            let icon = desktop::data_dir()?.join("gwarek.png");
-            std::fs::write(&icon, include_bytes!("../icons/icon.png"))?;
-            desktop::register_as(Some(&icon)).await?;
+            desktop::register_as(Some(&save_icon()?)).await?;
             dictate::run(&opts, store.clone(), history.clone(), ui.clone(), &mut cmds).await
         };
         let Err(e) = result.await else { return };
@@ -450,6 +517,15 @@ fn main() -> anyhow::Result<()> {
     if std::env::args().any(|a| a == "--version") {
         println!("{}", gwarek_core::update::VERSION);
         return Ok(());
+    }
+    // Instalator dodaje Gwarka do menu aplikacji, zanim ktoś go pierwszy raz uruchomi.
+    #[cfg(target_os = "linux")]
+    if std::env::args().any(|a| a == "--register") {
+        return desktop::add_to_menu(&save_icon()?);
+    }
+    #[cfg(windows)]
+    if let Some(pid) = std::env::args().find_map(|a| a.strip_prefix("--after=")?.parse().ok()) {
+        desktop::wait_for_exit(pid);
     }
     // GNOME nie pozwala oknom Waylanda stać na wierzchu ani wybrać miejsca; oknom X11 pozwala.
     #[cfg(target_os = "linux")]
@@ -484,9 +560,7 @@ fn main() -> anyhow::Result<()> {
     tauri::Builder::default()
         // Drugie uruchomienie pokazuje okno pierwszego, zamiast słuchać podwójnie.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Err(e) = open_main(app, "start") {
-                eprintln!("Gwarek: {e:#}");
-            }
+            show_page(app, "start");
         }))
         .manage(Pill { cmds, ready: ready.clone() })
         .manage(Engine {
@@ -505,6 +579,8 @@ fn main() -> anyhow::Result<()> {
         ])
         .setup(move |app| {
             let handle = app.handle().clone();
+            #[cfg(windows)]
+            handle.manage(Hole::default());
             build_pill(&handle)?;
             if !is_demo {
                 handle.state::<Mouse>().set(store.get().mouse);
@@ -518,9 +594,7 @@ fn main() -> anyhow::Result<()> {
             // Ctrl+C w terminalu i wylogowanie też mają oddać przycisk myszy.
             let out = handle.clone();
             tauri::async_runtime::spawn(async move {
-                use tokio::signal::unix::{signal, SignalKind};
-                let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else { return };
-                tokio::select! { _ = term.recv() => {}, _ = int.recv() => {} }
+                stop_signal().await;
                 out.exit(0);
             });
             app.set_theme(theme(&store.get()));
@@ -541,8 +615,15 @@ fn main() -> anyhow::Result<()> {
                         app.exit(0);
                     } else if e.id() == "update" {
                         tauri::async_runtime::spawn(update::install(app.clone()));
-                    } else if let Err(e) = open_main(app, e.id().as_ref()) {
-                        eprintln!("Gwarek: {e:#}");
+                    } else {
+                        show_page(app, e.id().as_ref());
+                    }
+                })
+                // Linux i tak pokazuje tylko menu; w Windowsie lewy przycisk otwiera okno.
+                .show_menu_on_left_click(cfg!(target_os = "linux"))
+                .on_tray_icon_event(|tray, e| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                        show_page(tray.app_handle(), "start");
                     }
                 });
             if let Some(icon) = app.default_window_icon() {

@@ -1,8 +1,7 @@
-//! Ustawienia użytkownika: jeden plik JSON w `~/.config/gwarek`.
+//! Ustawienia użytkownika: jeden plik JSON.
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -76,11 +75,10 @@ pub struct Store {
 
 impl Store {
     pub fn open() -> Result<Self> {
-        let home = std::env::var_os("HOME").context("brak zmiennej HOME")?;
-        let data = crate::desktop::data_dir()?;
+        let data = crate::system::data_dir()?;
         // Kto już dyktował starszą wersją, nie potrzebuje pierwszego uruchomienia.
         let known = data.join("history.jsonl").exists() || data.join("portal-token").exists();
-        Ok(Self::at(PathBuf::from(home).join(".config/gwarek/settings.json"), known))
+        Ok(Self::at(crate::system::config_dir()?.join("settings.json"), known))
     }
 
     fn at(path: PathBuf, known: bool) -> Self {
@@ -109,10 +107,11 @@ impl Store {
         next.auto_stop = if next.auto_stop.is_finite() { next.auto_stop.clamp(0.0, 30.0) } else { 2.0 };
         std::fs::create_dir_all(self.path.parent().context("zła ścieżka ustawień")?)?;
         let tmp = self.path.with_extension("tmp");
-        let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(&tmp)?;
+        let mut f = crate::system::private().write(true).truncate(true).open(&tmp)?;
         f.write_all(serde_json::to_string_pretty(&next)?.as_bytes())?;
         f.sync_all()?;
-        std::fs::rename(&tmp, &self.path)?;
+        drop(f);
+        crate::system::rename(&tmp, &self.path)?;
         *data = next.clone();
         Ok(next)
     }

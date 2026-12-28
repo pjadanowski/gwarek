@@ -1,8 +1,8 @@
 //! Historia dyktowań: jeden wpis JSON na linię, tylko na tym komputerze.
+use crate::system::private;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -26,7 +26,7 @@ pub struct History {
 
 impl History {
     pub fn open() -> Result<Self> {
-        Ok(Self::at(crate::desktop::data_dir()?.join("history.jsonl")))
+        Ok(Self::at(crate::system::data_dir()?.join("history.jsonl")))
     }
 
     fn at(path: PathBuf) -> Self {
@@ -42,7 +42,7 @@ impl History {
         let _guard = self.lock.lock().unwrap();
         let mut line = serde_json::to_string(entry)?;
         line.push('\n');
-        options().append(true).open(&self.path)?.write_all(line.as_bytes())?;
+        private().append(true).open(&self.path)?.write_all(line.as_bytes())?;
         Ok(())
     }
 
@@ -94,16 +94,9 @@ impl History {
 
     fn replace(&self, content: &str) -> Result<()> {
         let tmp: &Path = &self.path.with_extension("tmp");
-        options().write(true).truncate(true).open(tmp)?.write_all(content.as_bytes())?;
-        Ok(std::fs::rename(tmp, &self.path)?)
+        private().write(true).truncate(true).open(tmp)?.write_all(content.as_bytes())?;
+        Ok(crate::system::rename(tmp, &self.path)?)
     }
-}
-
-/// Dyktowane teksty bywają prywatne, więc plik czyta tylko właściciel.
-fn options() -> std::fs::OpenOptions {
-    let mut o = std::fs::OpenOptions::new();
-    o.create(true).mode(0o600);
-    o
 }
 
 #[cfg(test)]

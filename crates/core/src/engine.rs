@@ -5,7 +5,7 @@ use sherpa_onnx::{
     OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig, SileroVadModelConfig,
     VadModelConfig, VoiceActivityDetector,
 };
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 use tokio::sync::{mpsc::UnboundedSender, oneshot};
@@ -25,8 +25,7 @@ const LONG_PAUSE: usize = RATE / 5;
 const KEEP_AFTER: usize = RATE / 10;
 
 pub fn models_dir() -> Result<PathBuf> {
-    let home = std::env::var_os("HOME").context("brak zmiennej HOME")?;
-    Ok(Path::new(&home).join(".local/share/gwarek/models"))
+    Ok(crate::system::data_dir()?.join("models"))
 }
 
 /// Ultra to v3 po dodatkowym treningu: ta sama szybkość, nieco mniej błędów.

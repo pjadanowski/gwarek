@@ -29,7 +29,7 @@ pub fn download(progress: impl FnMut(u64, u64)) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let part = dir.join(format!("{NAME}.part"));
     let have = std::fs::metadata(&part).map_or(0, |m| m.len());
-    let free = rustix::fs::statvfs(&dir).map(|s| s.f_bavail * s.f_frsize)?;
+    let free = crate::system::free_space(&dir)?;
     let need = SIZE.saturating_sub(have) + UNPACKED;
     if free < need {
         bail!("Za mało miejsca na dysku: potrzeba {} MB, wolne jest {} MB", need / 1_000_000, free / 1_000_000);
@@ -42,10 +42,10 @@ pub fn download(progress: impl FnMut(u64, u64)) -> Result<()> {
 
 pub(crate) fn fetch(url: &str, sha256: &str, size: u64, part: &Path, mut progress: impl FnMut(u64, u64)) -> Result<()> {
     let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(30)).build();
-    let mut file = std::fs::OpenOptions::new().create(true).append(true).read(true).open(part)?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(part)?;
     let mut have = file.metadata()?.len();
     if have > size {
-        file.set_len(0)?;
+        file = std::fs::File::create(part)?;
         have = 0;
     }
     if have < size {
@@ -55,7 +55,7 @@ pub(crate) fn fetch(url: &str, sha256: &str, size: u64, part: &Path, mut progres
             ureq::Error::Transport(_) => anyhow::anyhow!("Brak połączenia z internetem"),
         })?;
         if reply.status() != 206 {
-            file.set_len(0)?; // serwer nie umie wznawiać, zaczynamy od nowa
+            file = std::fs::File::create(part)?; // serwer nie umie wznawiać, zaczynamy od nowa
             have = 0;
         }
         let mut body = reply.into_reader();
@@ -76,6 +76,7 @@ pub(crate) fn fetch(url: &str, sha256: &str, size: u64, part: &Path, mut progres
         }
         anyhow::ensure!(have >= size, "Połączenie przerwane. Pobieranie można wznowić");
     }
+    drop(file);
     progress(size, size);
     let mut hash = Sha256::new();
     let mut reader = std::fs::File::open(part)?;
@@ -88,6 +89,7 @@ pub(crate) fn fetch(url: &str, sha256: &str, size: u64, part: &Path, mut progres
         hash.update(&buf[..n]);
     }
     let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    drop(reader);
     if got != sha256 {
         std::fs::remove_file(part)?;
         bail!("Pobrany plik jest uszkodzony. Spróbuj jeszcze raz");
@@ -102,7 +104,7 @@ fn unpack(archive: &Path, target: &Path) -> Result<()> {
     let file = std::io::BufReader::new(std::fs::File::open(archive)?);
     tar::Archive::new(bzip2::read::BzDecoder::new(file)).unpack(&tmp).context("Nie mogę rozpakować modelu")?;
     let inner = std::fs::read_dir(&tmp)?.flatten().map(|e| e.path()).find(|p| p.is_dir()).context("Pusty model")?;
-    std::fs::rename(inner, target)?;
+    crate::system::rename(&inner, target)?;
     let _ = std::fs::remove_dir_all(&tmp);
     Ok(())
 }

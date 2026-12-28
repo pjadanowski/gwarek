@@ -68,14 +68,15 @@ pub async fn install(app: AppHandle) {
         Ok(Ok(exe)) => {
             let shown = app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false));
             crate::cleanup(&app);
-            use std::os::unix::process::CommandExt;
-            let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--updated" && a != "--hidden").collect();
+            let mut args: Vec<String> = std::env::args().skip(1).filter(|a| a != "--updated" && a != "--hidden" && !a.starts_with("--after=")).collect();
             args.push("--updated".into());
             if !shown {
                 args.push("--hidden".into());
             }
-            // Ten sam proces zaczyna od nowa, więc nie ma chwili z dwoma Gwarkami naraz.
-            format!("Nie mogę uruchomić nowej wersji: {}", std::process::Command::new(exe).args(args).exec())
+            match restart(&app, std::process::Command::new(exe).args(args)) {
+                Ok(()) => return,
+                Err(e) => format!("Nie mogę uruchomić nowej wersji: {e}"),
+            }
         }
         Ok(Err(e)) => format!("{e:#}"),
         Err(e) => e.to_string(),
@@ -83,6 +84,20 @@ pub async fn install(app: AppHandle) {
     eprintln!("Gwarek: {error}");
     *updates.ready.lock().unwrap() = Some(ready);
     set(&app, |s| (s.phase, s.error) = ("ready", Some(error)));
+}
+
+/// Ten sam proces zaczyna od nowa, więc nie ma chwili z dwoma Gwarkami naraz.
+#[cfg(unix)]
+fn restart(_app: &AppHandle, command: &mut std::process::Command) -> std::io::Result<()> {
+    Err(std::os::unix::process::CommandExt::exec(command))
+}
+
+/// Windows nie umie podmienić programu w procesie: nowy czeka, aż ten się skończy.
+#[cfg(windows)]
+fn restart(app: &AppHandle, command: &mut std::process::Command) -> std::io::Result<()> {
+    command.arg(format!("--after={}", std::process::id())).spawn()?;
+    app.exit(0);
+    Ok(())
 }
 
 async fn check(app: &AppHandle) -> anyhow::Result<Option<(Release, PathBuf)>> {

@@ -132,3 +132,4 @@ dialog::backdrop { background: rgba(8,20,18,.45); } dialog h2 { font-size: 19px;
 }
 .tab b { font-weight: inherit; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+.win .gnome { display: none; }
