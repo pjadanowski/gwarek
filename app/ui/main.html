@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pl">
+<meta charset="utf-8">
+<title>Gwarek</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="main.css">
+<div id="app"></div>
+<div id="toast" role="status" hidden><span></span><button>Cofnij</button></div>
+<dialog id="confirm">
+  <h2></h2>
+  <p></p>
+  <form method="dialog"><button class="btn" value="no" autofocus>Anuluj</button><button class="btn danger" value="yes"></button></form>
+</dialog>
+<dialog id="capture">
+  <h2>Naciśnij nowy skrót</h2>
+  <p id="heard" class="heard">Na przykład Ctrl+Alt+G albo F9.</p>
+  <p class="soft">GNOME poprosi potem o potwierdzenie. Do tego czasu działa stary skrót.</p>
+  <form method="dialog"><button class="btn" value="no">Anuluj</button><button class="btn main" value="yes" disabled>Ustaw</button></form>
+</dialog>
+<dialog id="capmouse">
+  <h2>Naciśnij przycisk myszy</h2>
+  <p id="pressed" class="heard"></p>
+  <p class="soft">Dopóki Gwarek działa, ten przycisk służy tylko do dyktowania, np. nie cofnie strony w przeglądarce. Lewy, prawy i środkowy się nie nadają.</p>
+  <form method="dialog"><button class="btn" value="no">Anuluj</button><button class="btn main" value="yes" disabled>Ustaw</button></form>
+</dialog>
+<script type="module" src="main.js"></script>
+</html>

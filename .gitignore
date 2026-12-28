@@ -1,0 +1,4 @@
+target/
+*.wav
+app/gen/
+docs/design/fonts/schibsted*

@@ -1,0 +1,19 @@
+[package]
+name = "gwarek"
+description = "Szybkie dyktowanie głosem"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+gwarek-core = { path = "../crates/core" }
+serde.workspace = true
+tauri-plugin-single-instance = "2"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tokio.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
