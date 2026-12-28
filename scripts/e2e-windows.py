@@ -3,7 +3,7 @@
 Potrzebuje wirtualnego kabla audio (VB-CABLE) jako jedynego mikrofonu, dlatego działa na serwerze testowym,
 nie na czyimś komputerze:  python e2e-windows.py KATALOG_Z_PROGRAMEM KATALOG_NA_WYNIKI
 """
-import ctypes as C, http.server, json, os, pathlib, subprocess, sys, threading, time, urllib.request, winreg, winsound
+import ctypes as C, http.server, json, os, pathlib, subprocess, sys, threading, time, traceback, urllib.request, winreg, winsound
 from ctypes import wintypes as W
 
 u = C.WinDLL("user32", use_last_error=True)
@@ -83,19 +83,21 @@ def shot(name):
     except OSError as e: say(f"     zrzut {name}: {e}")
 
 def until(what, seconds=15, step=0.1):
-    end = time.time() + seconds
+    end, error = time.time() + seconds, None
     while time.time() < end:
         try:
             if v := what(): return v
-        except (OSError, KeyError, ValueError, StopIteration, websocket.WebSocketException): pass
+        except (OSError, KeyError, ValueError, StopIteration, websocket.WebSocketException) as e: error = e
         time.sleep(step)
+    if error is not None: say(f"     ostatni błąd: {error!r}")
     return None
 
 def js(window, code):
     """Wykonuje kod w oknie `pill` (index.html) albo `main` (main.html)."""
-    page = "main.html" if window == "main" else "index.html"
+    # Tauri skraca adres index.html do samego „/”.
+    page = lambda url: ("main.html" in url) == (window == "main")
     all_ = json.load(urllib.request.urlopen("http://127.0.0.1:9222/json", timeout=3))
-    ws = websocket.create_connection(next(t for t in all_ if page in t["url"])["webSocketDebuggerUrl"], timeout=20)
+    ws = websocket.create_connection(next(t for t in all_ if t["type"] == "page" and page(t["url"]))["webSocketDebuggerUrl"], timeout=20)
     ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": code, "awaitPromise": True, "returnByValue": True}}))
     while (r := json.loads(ws.recv())).get("id") != 1: pass
     ws.close()
@@ -104,6 +106,11 @@ def js(window, code):
 
 def call(name, **args):
     return js("pill", f"window.__TAURI__.core.invoke({json.dumps(name)}, {json.dumps(args)})")
+
+def crashed(kind, e, trace):
+    say("Test przerwany:\n" + "".join(traceback.format_exception(kind, e, trace)))
+    shot("99-przerwany")
+sys.excepthook = crashed
 
 phase = lambda: call("status")["phase"]
 alive = lambda pid: str(pid) in subprocess.run(["tasklist", "/fi", f"pid eq {pid}"], capture_output=True, text=True).stdout
@@ -114,6 +121,15 @@ real_local = pathlib.Path(os.environ["LOCALAPPDATA"])
 env = {**os.environ, "LOCALAPPDATA": str(home / "Local"), "APPDATA": str(home / "Roaming"),
        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222 --remote-allow-origins=*"}
 data = home / "Local" / "dev.gwarek.Gwarek"
+# Podgląd okien przez protokół przeglądarki. Sama zmienna środowiskowa nie wystarcza, gdy program działa jako administrator.
+for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+    with winreg.CreateKeyEx(root, r"Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments", 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
+        winreg.SetValueEx(k, "gwarek.exe", 0, winreg.REG_SZ, env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"])
+# Na serwerze testowym prywatność Windowsa blokuje mikrofon.
+CONSENT = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+    for path in (CONSENT, CONSENT + r"\NonPackaged"):
+        with winreg.CreateKeyEx(root, path, 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k: winreg.SetValueEx(k, "Value", 0, winreg.REG_SZ, "Allow")
 for d in ("Local", "Roaming"): (home / d).mkdir(parents=True, exist_ok=True)
 
 # ---------- instalator ----------
@@ -127,7 +143,12 @@ check("program podaje wersję", version != "", version)
 
 def launch(*args):
     p = subprocess.Popen([exe, *args], env=env, stdout=open(out / "gwarek.log", "ab"), stderr=subprocess.STDOUT)
-    check("okno pigułki odpowiada", bool(until(lambda: js("pill", "1") == 1, 40)))
+    if not check("okno pigułki odpowiada", bool(until(lambda: js("pill", "1") == 1, 40))):
+        shot("0-brak-odpowiedzi")
+        say(subprocess.run(["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | "
+            "Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }; "
+            "Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 9222 | Out-String"], capture_output=True, text=True, errors="replace").stdout)
+        sys.exit("Bez podglądu okien dalszy test nie ma sensu.")
     return p
 
 # ---------- pierwsze uruchomienie ----------
@@ -233,12 +254,12 @@ u.SetCursorPos(200, 200); time.sleep(3)
 
 # ---------- przesuwanie pigułki ----------
 n = count()
-u.SetCursorPos(int(mid), a.bottom - 23); time.sleep(0.8); mouse(2)
+u.SetCursorPos(int(mid), a.bottom - 23); time.sleep(0.8); mouse(2); time.sleep(0.1)
 for i in range(1, 31):
-    u.SetCursorPos(int(mid + (a.left + 60 - mid) * i / 30), int(a.bottom - 23 - 300 * i / 30)); time.sleep(0.02)
+    u.SetCursorPos(int(mid + (a.left + 160 - mid) * i / 30), int(a.bottom - 23 - 300 * i / 30)); time.sleep(0.02)
 time.sleep(0.3); shot("9b-przesuwanie"); mouse(4); time.sleep(0.5)
 pos = call("settings_get")["pill"]
-check("przeciągnięta pigułka zostaje", pos and abs(pos[0] - 60) < 12 and abs(pos[1] - (a.bottom - 323)) < 12, pos)
+check("przeciągnięta pigułka zostaje", pos and abs(pos[0] - 160) < 12 and abs(pos[1] - (a.bottom - 323)) < 12, pos)
 u.SetCursorPos(600, 100); time.sleep(1.5); shot("9c-przesunieta")
 clear(); click(mid, a.bottom - 23)
 check("stare miejsce jest wolne, a przesuwanie nie nagrywa", seen()["clicks"] == 1 and count() == n, seen()["clicks"])
@@ -262,7 +283,7 @@ call("autostart", on=False)
 check("start z systemem wyłącza się", run_value() is None)
 second = subprocess.run([exe], env=env, timeout=20)
 check("drugie uruchomienie nie zostawia drugiego programu", second.returncode == 0 and alive(app.pid))
-rows = (data / "proba.tsv").read_text().split("\n")
+rows = (data / "proba.tsv").read_text().split("\n") if (data / "proba.tsv").exists() else []
 say("     czasy (mikrofon gotowy / tekst / wklejone, ms): " + "; ".join("/".join(r.split("\t")[3:]) for r in rows if r))
 
 # ---------- aktualizacja ----------

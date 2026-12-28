@@ -115,7 +115,9 @@ fn pill_drag(window: WebviewWindow, pill: State<Pill>, store: State<Arc<Store>>,
     let grip = {
         let mut p = pill.place.lock().unwrap();
         if matches!(step, Drag::Start) {
+            // Samo naciśnięcie: pigułka rusza się dopiero, gdy kursor odjedzie.
             p.grip = Some([at.x - p.center[0], at.y - p.center[1]]);
+            return Ok(());
         }
         p.grip
     };

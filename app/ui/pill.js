@@ -292,6 +292,7 @@ canvas.addEventListener("pointerdown", (e) => {
   grab = [e.screenX, e.screenY];
   dragged = false;
   canvas.setPointerCapture(e.pointerId);
+  send("pill_drag", { step: "start" }); // zapamiętuje, za które miejsce trzyma kursor
 });
 canvas.addEventListener("pointermove", (e) => {
   if (!grab) return;
@@ -300,7 +301,6 @@ canvas.addEventListener("pointermove", (e) => {
     if (Math.hypot(e.screenX - grab[0], e.screenY - grab[1]) < 6) return;
     dragged = true;
     region();
-    send("pill_drag", { step: "start" });
   }
   if (asked) return;
   asked = true;

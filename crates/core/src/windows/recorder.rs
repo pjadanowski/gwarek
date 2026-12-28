@@ -122,7 +122,7 @@ impl Capture {
 
 fn explain(e: windows::core::Error) -> anyhow::Error {
     if e.code() == E_ACCESSDENIED {
-        return anyhow!("Windows blokuje mikrofon: Ustawienia > Prywatność i zabezpieczenia > Mikrofon");
+        return anyhow!("Zezwól na mikrofon w ustawieniach Windowsa");
     }
     anyhow!("Nie mogę włączyć mikrofonu ({})", e.message())
 }
