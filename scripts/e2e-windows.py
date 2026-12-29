@@ -230,8 +230,69 @@ time.sleep(1)
 check("skrót zajęty przez Windows wraca do poprzedniego", call("settings_get")["trigger"] == "CTRL+ALT+l", call("settings_get")["trigger"])
 trigger("LOGO+ALT+space"); time.sleep(2)
 
-# ---------- przycisk myszy ----------
+# ---------- to samo, gdy aktywne jest okno Gwarka ----------
 XDOWN, XUP = 0x80, 0x100
+
+def main_window():
+    """Pigułka ma ten sam tytuł, ale jest mała."""
+    found = []
+    @C.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def each(h, _):
+        title, r = C.create_unicode_buffer(64), W.RECT()
+        u.GetWindowTextW(h, title, 64); u.GetWindowRect(h, C.byref(r))
+        if title.value == "Gwarek" and u.IsWindowVisible(h) and r.bottom - r.top > 400: found.append(h)
+        return True
+    u.EnumWindows(each, 0)
+    return found[0] if found else None
+
+def focus_gwarek():
+    call("show_main"); time.sleep(0.8)
+    js("main", """(() => { let t = document.querySelector('#proba'); if (!t) { t = document.createElement('textarea'); t.id = 'proba';
+        t.style.cssText = 'position:fixed;left:0;top:0;width:300px;height:120px;z-index:9999'; document.body.append(t); } t.value = ''; })()""")
+    own, p = main_window(), W.POINT(60, 60)
+    u.ClientToScreen(own, C.byref(p)); click(p.x, p.y)
+    return check("okno Gwarka jest aktywne", u.GetForegroundWindow() == own)
+
+def in_gwarek(name, press, release):
+    focus_gwarek(); n = count()
+    press(); time.sleep(0.4); shot(f"7b-{name}".replace(" ", "-").replace("+", "-")); talk(); release()
+    until(lambda: count() > n, 8)
+    check(f"w oknie Gwarka: {name}", count() == n + 1)
+    text = until(lambda: js("main", "document.querySelector('#proba').value"), 3)
+    check(f"w oknie Gwarka: {name}, tekst wklejony", "Zażółć gęślą" in (text or ""), text)
+    time.sleep(2)
+
+def chord(*keys):
+    return lambda: [key(k) for k in keys], lambda: [key(k, True) for k in reversed(keys)]
+
+in_gwarek("Win+Alt+Spacja", *chord(WIN, ALT, SPACE))
+
+# Zmiana skrótu prawdziwymi klawiszami w ustawieniach, a potem dyktowanie w obu oknach.
+def pick(label, *keys):
+    js("main", "document.querySelector('#proba')?.remove(); [...document.querySelectorAll('.tab')].find(b => b.title === 'Ustawienia').click()"); time.sleep(0.6)
+    js("main", "document.querySelector('#keys').parentElement.querySelector('.btn').click()"); time.sleep(0.4)
+    press, release = chord(*keys); press(); release(); time.sleep(0.3)
+    heard = js("main", "document.querySelector('#heard').textContent")
+    check(f"ustawienia widzą {label}", heard == label, heard); shot("7c-zmiana-skrotu")
+    js("main", "document.querySelector('#capture .main').click()")
+    check(f"skrót zmieniony na {label}", bool(until(lambda: call("status")["keys"] == label, 5)), call("status")["keys"])
+
+for label, keys in (("Ctrl+Alt+G", (CTRL, ALT, 0x47)), ("F9", (0x78,))):
+    focus_gwarek(); pick(label, *keys)
+    in_gwarek(label, *chord(*keys))
+    call("show_main"); u.ShowWindow(main_window(), 6); time.sleep(0.8)
+    click(200, 200); clear(); n = count()
+    press, release = chord(*keys); press(); time.sleep(0.4); talk(); release()
+    expect(f"{label} z ustawień w innym oknie", n); time.sleep(2)
+
+s = call("settings_get"); s["mouse"] = 0x113; call("settings_set", settings=s); time.sleep(0.5)
+u.ShowWindow(main_window(), 9)
+in_gwarek("boczny przycisk", lambda: mouse(XDOWN, 1), lambda: mouse(XUP, 1))
+s = call("settings_get"); s["mouse"] = None; call("settings_set", settings=s)
+trigger("LOGO+ALT+space")
+u.ShowWindow(main_window(), 6); time.sleep(1); click(200, 200); time.sleep(1)
+
+# ---------- przycisk myszy ----------
 s = call("settings_get"); s["mouse"] = 0x113; call("settings_set", settings=s); time.sleep(0.5)
 clear(); n = count(); u.SetCursorPos(200, 200)
 mouse(XDOWN, 1); time.sleep(0.4); talk(); mouse(XUP, 1)

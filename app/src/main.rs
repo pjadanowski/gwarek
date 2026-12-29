@@ -643,6 +643,9 @@ fn main() -> anyhow::Result<()> {
         eprintln!("Gwarek: {e:#}");
     }
     tauri::Builder::default()
+        // Biblioteka okien rejestruje „surowe wejście”, a wtedy Windows omija nasze zaczepy (`hooks.rs`),
+        // gdy aktywne jest okno Gwarka: skrót i przycisk myszy przestają tam działać.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         // Drugie uruchomienie pokazuje okno pierwszego, zamiast słuchać podwójnie.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_page(app, "start");
