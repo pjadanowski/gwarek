@@ -191,6 +191,17 @@ def expect(name, before, seconds=12):
 
 count = lambda: len(call("history_list"))
 
+def amber():
+    """Ile punktów ekranu ma kolor nagrywającej pigułki."""
+    return sum(n for n, (r, g, b) in ImageGrab.grab().convert("RGB").getcolors(1 << 24) if r > 243 and abs(g - 190) < 16 and abs(b - 77) < 24)
+
+def visible(name):
+    """Krótkie nagranie bez mowy: pigułka musi urosnąć na ekranie, a nie tylko w stanie programu."""
+    u.SetCursorPos(200, 200); before = amber()
+    key(WIN); key(ALT); key(SPACE); time.sleep(0.8); seen_now = amber() - before; shot(f"8-widac-{name}".replace(" ", "-"))
+    key(SPACE, True); key(ALT, True); key(WIN, True)
+    check(f"pigułkę widać: {name}", seen_now > 1500, seen_now); time.sleep(4.5)
+
 # ---------- przytrzymanie skrótu ----------
 clear(); n = count()
 key(WIN); key(ALT); key(SPACE)
@@ -201,6 +212,12 @@ expect("przytrzymaj i mów", n)
 shot("7-wklejone")
 check("spacja nie trafiła do okna", "space" not in seen()["keys"], str(seen()["keys"]))
 time.sleep(2)
+
+# ---------- pigułka naprawdę jest na ekranie ----------
+visible("zwykłe nagranie")
+# Pierwsza klatka bywa wcześniejsza niż obudzenie; kiedyś pigułka wtedy znikała na dobre.
+js("pill", "(() => { const r = requestAnimationFrame; window.requestAnimationFrame = f => { window.requestAnimationFrame = r; return r(t => f(t - 30)); }; })()")
+visible("spóźniona klatka"); visible("następne nagranie")
 
 # ---------- puszczenie samego Win kończy nagranie ----------
 clear(); n = count()
@@ -346,6 +363,16 @@ second = subprocess.run([exe], env=env, timeout=20)
 check("drugie uruchomienie nie zostawia drugiego programu", second.returncode == 0 and alive(app.pid))
 rows = (data / "proba.tsv").read_text().split("\n") if (data / "proba.tsv").exists() else []
 say("     czasy (mikrofon gotowy / tekst / wklejone, ms): " + "; ".join("/".join(r.split("\t")[3:]) for r in rows if r))
+
+# ---------- powiększony ekran ----------
+SCALE = 0x9F  # SPI_SETLOGICALDPIOVERRIDE: o ile stopni ponad zalecaną skalę
+app.kill(); app.wait(); u.SystemParametersInfoW(SCALE, 1, None, 1); time.sleep(3)
+for i in range(3):
+    app = launch("--hidden"); until(lambda: phase() == "ready", 60, 0.5); time.sleep(4)
+    if i == 0: check("skala 125%", js("pill", "devicePixelRatio") == 1.25, js("pill", "devicePixelRatio"))
+    visible(f"skala, start {i + 1}")
+    if i < 2: app.kill(); app.wait(); time.sleep(1)
+u.SystemParametersInfoW(SCALE, 0, None, 1); time.sleep(3)
 
 # ---------- aktualizacja ----------
 app.kill(); app.wait(); time.sleep(1)

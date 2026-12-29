@@ -88,8 +88,10 @@ const ease = (from, to, dt, tau) => {
 };
 
 function tick(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
+  // Klatka ma czas swojego początku, a ten bywa wcześniejszy niż obudzenie. Ujemny krok kurczyłby
+  // pigułkę zamiast ją powiększać, a przy ujemnej wysokości rysowanie kończy się błędem.
+  const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+  last = Math.max(last, now);
   phase += dt;
   if (holdUntil && now > holdUntil && !hovered) { holdUntil = 0; state = "idle"; }
   // Zniknięcie myszy bywa niezauważone, gdy okno w tej samej chwili zmienia kształt.
@@ -119,8 +121,8 @@ function tick(now) {
     blink = Math.sin(Math.min(1, blinkT / 0.16) * Math.PI);
     if (blinkT > 0.16) { blinkT = -1; blink = 0; }
   }
-  paint();
-  region();
+  // Błąd w jednej klatce nie może na zawsze zatrzymać pigułki.
+  try { paint(); region(); } catch (e) { console.error(e); }
   // Spoczywający pasek nie potrzebuje klatek.
   if (state === "idle" && !hovered && w === tw && h === th && opacity === 1 && bg.every((v, i) => v === to[i])) { blinkT = -1; blink = 0; running = false; return; }
   requestAnimationFrame(tick);
