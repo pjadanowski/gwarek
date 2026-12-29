@@ -33,6 +33,8 @@ Linux:
     cargo build --release --workspace
     ./target/release/gwarek
 
+Gotowa biblioteka sherpa-onnx pobiera się przy pierwszym budowaniu. Jej suma SHA-256 jest zapisana w `crates/core/build.rs`; gdy się nie zgadza, budowanie się przerywa.
+
 Pierwsze uruchomienie prowadzi przez pobranie modelu (488 MB), zgody GNOME i próbę mikrofonu. Potem Gwarek jest też w menu aplikacji. Kończy się go z ikony w zasobniku.
 
 - Przytrzymaj `Super+Alt+Spacja`, mów, puść. Tekst wklei się przy kursorze i zostanie w schowku. Skrót, mikrofon i czas ciszy zmienisz w Ustawieniach.

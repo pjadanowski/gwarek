@@ -1488,6 +1488,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sherpa-onnx",
+ "sherpa-onnx-sys",
  "tar",
  "tokio",
  "ureq",

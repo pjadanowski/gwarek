@@ -20,9 +20,14 @@ serde.workspace = true
 serde_json = "1"
 sha2 = "0.11"
 sherpa-onnx = "2.0.4"
+# Dokładna wersja, bo build.rs zna sumy tylko jej plików.
+sherpa-onnx-sys = "=2.0.4"
 tar = "0.4"
 tokio.workspace = true
 ureq = "2.12"
+
+[build-dependencies]
+sha2 = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 futures-util = "0.3"
